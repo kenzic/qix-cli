@@ -1,56 +1,51 @@
-export function getBashCompletionScript(): string {
-  return `# bash completion for qix
+export function completion(
+  shell: string,
+  commands: string,
+  cron: string,
+  installed: string,
+) {
+  if (shell === "zsh")
+    return `#compdef qix
 _qix_completion() {
-  local cur cmd subcmd scripts
-  COMPREPLY=()
-  cur="\${COMP_WORDS[COMP_CWORD]}"
-
-  if [[ \${COMP_CWORD} -eq 1 ]]; then
-    COMPREPLY=( $(compgen -W "add completion cron help info link list ls run" -- "$cur") )
-    return 0
+  local -a names
+  local cmd="$words[2]" sub="$words[3]" opt="$words[4]"
+  if (( CURRENT == 2 )); then compadd -- ${commands}
+  elif [[ $words[2] == cron && CURRENT -eq 3 ]]; then compadd -- ${cron}
+  elif [[ $words[2] == (add|link) && CURRENT -eq 3 ]]; then _files
+  elif [[ $words[2] == completion ]]; then compadd -- bash zsh
+  elif [[ $words[2] == help ]]; then compadd -- ${commands}
+  elif [[ $words[2] == cron && $words[3] == list && CURRENT -eq 4 ]]; then compadd -- --name --json
+  elif [[ ( $cmd == cron && $sub == (add|remove) && CURRENT -eq 4 ) ||
+          ( $cmd == cron && $sub == list && $opt == --name && CURRENT -eq 5 ) ||
+          ( " ${installed} " == *" $words[2] "* && CURRENT -eq 3 ) ]]; then
+    names=("\${(@f)$(qix list --names 2>/dev/null)}")
+    compadd -- "\${names[@]}"
   fi
-
-  cmd="\${COMP_WORDS[1]}"
-  subcmd="\${COMP_WORDS[2]}"
-
-  case "$cmd" in
-    run|info)
-      if [[ \${COMP_CWORD} -eq 2 ]]; then
-        scripts="$(qix list 2>/dev/null)"
-        COMPREPLY=( $(compgen -W "$scripts" -- "$cur") )
-      fi
-      ;;
-    add|link)
-      if [[ \${COMP_CWORD} -eq 2 ]]; then
-        COMPREPLY=( $(compgen -f -- "$cur") )
-      fi
-      ;;
-    cron)
-      if [[ \${COMP_CWORD} -eq 2 ]]; then
-        COMPREPLY=( $(compgen -W "add remove list" -- "$cur") )
-        return 0
-      fi
-      case "$subcmd" in
-        add)
-          if [[ \${COMP_CWORD} -eq 3 ]]; then
-            scripts="$(qix list 2>/dev/null)"
-            COMPREPLY=( $(compgen -W "$scripts" -- "$cur") )
-          fi
-          ;;
-        remove)
-          if [[ \${COMP_CWORD} -eq 3 ]]; then
-            scripts="$(qix list 2>/dev/null)"
-            COMPREPLY=( $(compgen -W "$scripts" -- "$cur") )
-          fi
-          ;;
-        list)
-          COMPREPLY=( $(compgen -W "--name --json" -- "$cur") )
-          ;;
-      esac
-      ;;
-  esac
 }
-
-complete -F _qix_completion qix
-`;
+compdef _qix_completion qix`;
+  if (shell !== "bash") throw new Error("Supported shells are bash and zsh.");
+  return `_qix_completion() {
+  local cur="\${COMP_WORDS[COMP_CWORD]}" cmd="\${COMP_WORDS[1]}" name
+  local sub="\${COMP_WORDS[2]-}" opt="\${COMP_WORDS[3]-}"
+  COMPREPLY=()
+  if [[ $COMP_CWORD == 1 || ( $cmd == help && $COMP_CWORD == 2 ) ]]; then
+    COMPREPLY=( $(compgen -W "${commands}" -- "$cur") )
+  elif [[ $cmd == cron && $COMP_CWORD == 2 ]]; then
+    COMPREPLY=( $(compgen -W "${cron}" -- "$cur") )
+  elif [[ ( $cmd == add || $cmd == link ) && $COMP_CWORD == 2 ]]; then
+    while IFS= read -r name; do COMPREPLY+=("$name"); done < <(compgen -f -- "$cur")
+  elif [[ $cmd == completion ]]; then
+    COMPREPLY=( $(compgen -W 'bash zsh' -- "$cur") )
+  elif [[ $cmd == cron && $sub == list && $COMP_CWORD == 3 ]]; then
+    COMPREPLY=( $(compgen -W '--name --json' -- "$cur") )
+  elif [[ ( " ${installed} " == *" $cmd "* && $COMP_CWORD == 2 ) ||
+          ( $cmd == cron && ( $sub == add || $sub == remove ) && $COMP_CWORD == 3 ) ||
+          ( $cmd == cron && $sub == list && $opt == --name && $COMP_CWORD == 4 ) ]]; then
+    while IFS= read -r name; do
+      [[ $name == "$cur"* ]] && COMPREPLY+=("$name")
+    done < <(qix list --names 2>/dev/null)
+  fi
+  return 0
+}
+complete -F _qix_completion qix`;
 }

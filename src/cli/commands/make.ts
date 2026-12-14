@@ -1,48 +1,120 @@
 import type { Command } from "commander";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
-import os from "node:os";
+import { readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { validateScriptName } from "../../names.js";
+import { normalizeScriptNameInput } from "../../names.js";
+import {
+  draftDir,
+  draftPath,
+  getQixDir,
+  lookup,
+  privateDir,
+} from "../../paths.js";
+import { QixError } from "../../errors.js";
 import { buildMakeContextPrompt } from "../make/prompt.js";
 import { getMakeProvider } from "../make/registry.js";
+import { mutation, output } from "../output.js";
 
-export const registerMakeCommand = (program: Command): void => {
-  program
-    .command("make")
-    .description(
-      "Open an agentic CLI to author a bash script (default provider: Claude Code). " +
-        "Set QIX_MAKE_CLAUDE_BIN to override the claude executable.",
-    )
-    .argument("<name>", "script name to create (qix-managed name)")
-    .option(
-      "--provider <id>",
-      "agent CLI provider",
-      "claude-code",
-    )
-    .action(
-      async (
-        name: string,
-        options: { provider: string },
-      ) => {
-        validateScriptName(name);
-        const provider = getMakeProvider(options.provider);
-
-        const promptBody = buildMakeContextPrompt(name);
-        const tmpDir = await mkdtemp(path.join(os.tmpdir(), "qix-make-"));
-        const promptPath = path.join(tmpDir, "prompt.txt");
-
-        await writeFile(promptPath, promptBody, "utf8");
-
-        try {
-          const exitCode = await provider.launch({
-            scriptName: name,
-            promptFilePath: promptPath,
-            cwd: process.cwd(),
-          });
-          process.exitCode = exitCode;
-        } finally {
-          await rm(tmpDir, { recursive: true, force: true });
-        }
-      },
+async function defaultProvider(): Promise<string> {
+  const file = path.join(getQixDir(), "config.json");
+  if (!(await privateDir(getQixDir()))) return "claude-code";
+  const info = await lookup(file);
+  if (!info) return "claude-code";
+  if (!info.isFile())
+    throw new QixError(
+      "INVALID_CONFIG",
+      "Expected a regular ~/.qix/config.json file.",
     );
-};
+  const raw = await readFile(file, "utf8");
+  let config: unknown;
+  try {
+    config = JSON.parse(raw);
+  } catch {
+    throw new QixError("INVALID_CONFIG", "Invalid JSON in ~/.qix/config.json.");
+  }
+  if (!config || typeof config !== "object" || Array.isArray(config))
+    throw new QixError(
+      "INVALID_CONFIG",
+      "Expected a JSON object in ~/.qix/config.json.",
+    );
+  if (!("provider" in config)) return "claude-code";
+  if (typeof config.provider !== "string" || !config.provider.trim())
+    throw new QixError(
+      "INVALID_CONFIG",
+      "Expected a provider name in ~/.qix/config.json.",
+    );
+  return config.provider.trim();
+}
+
+export function registerMakeCommand(program: Command) {
+  mutation(program.command("make <name>").description("Create a global draft"))
+    .option("--provider <id>", "claude-code or codex")
+    .option("--template", "create a Bash scaffold without an agent")
+    .option(
+      "--prompt",
+      "print authoring instructions without starting a provider",
+    )
+    .action(async (input, opts) => {
+      const name = normalizeScriptNameInput(input);
+      const file = draftPath(name);
+      const prompt = buildMakeContextPrompt(name);
+      if (opts.prompt && opts.template)
+        throw new QixError(
+          "INVALID_ARGUMENT",
+          "Choose --prompt or --template.",
+        );
+      const provider =
+        opts.template || opts.prompt
+          ? undefined
+          : getMakeProvider(opts.provider ?? (await defaultProvider()));
+      if (provider && opts.json && !opts.dryRun)
+        throw new QixError(
+          "INTERACTIVE",
+          "Use --template or --prompt for JSON output.",
+        );
+      const cwd = draftDir(name);
+      await privateDir(cwd, !opts.dryRun && !opts.prompt);
+      const existing = await lookup(file);
+      if (
+        existing &&
+        (!existing.isFile() || existing.nlink !== 1 || opts.template)
+      )
+        throw new QixError(
+          "NAME_CONFLICT",
+          "Draft already exists or is not a standalone regular file.",
+        );
+      if (opts.prompt)
+        return output(opts, { name, path: file, prompt }, prompt);
+      const result = { name, path: file, provider: provider?.id };
+      if (opts.dryRun) return output(opts, result, "Draft " + file);
+      if (!provider) {
+        await writeFile(
+          file,
+          `#!/usr/bin/env bash
+# ---
+# description: ${name} script
+# metadata:
+#   usage: qix run ${name}
+#   tags: []
+#   requires: []
+#   env: []
+#   sideEffects: []
+# ---
+set -euo pipefail
+
+log() {
+  if [[ \${VERBOSE:-0} == 1 ]]; then printf '%s\\n' "$*" >&2; fi
+}
+
+# Add your implementation here.
+`,
+          { flag: "wx", mode: 0o600 },
+        );
+        return output(opts, result, "Created " + file);
+      }
+      process.exitCode = await provider.launch({
+        scriptName: name,
+        prompt,
+        cwd,
+      });
+    });
+}

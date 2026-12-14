@@ -1,7 +1,9 @@
 import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import path from "node:path";
-import { normalizeScriptNameInput, resolveScriptPathByName } from "./script-store.js";
+import { normalizeScriptNameInput } from "./names.js";
+import { QixError } from "./errors.js";
+import { resolveScriptPathByName } from "./script-store.js";
 
 const QIX_MARKER_PREFIX = "qix:";
 
@@ -20,7 +22,7 @@ export interface CronEntry {
 export interface AddCronOptions {
   name: string;
   schedule: string;
-  args?: string;
+  args?: string[];
   env?: string[];
   comment?: string;
   dryRun?: boolean;
@@ -38,18 +40,50 @@ export interface ListCronOptions {
   name?: string;
 }
 
-function assertCronSchedule(schedule: string): string {
-  const normalized = typeof schedule === "string" ? schedule.trim() : "";
-  if (!normalized) {
-    throw new Error("Cron schedule is required.");
+function checkField(field: string, index: number): boolean {
+  const [min, max] = [
+    [0, 59],
+    [0, 23],
+    [1, 31],
+    [1, 12],
+    [0, 7],
+  ][index];
+  const names =
+    index === 3
+      ? "jan feb mar apr may jun jul aug sep oct nov dec"
+      : index === 4
+        ? "sun mon tue wed thu fri sat"
+        : "";
+  function value(token: string) {
+    if (/^\d+$/.test(token)) return Number(token);
+    const n = names ? names.split(" ").indexOf(token.toLowerCase()) : -1;
+    return n < 0 ? -1 : n + min;
   }
-  const segments = normalized.split(/\s+/);
-  if (segments.length < 5) {
-    throw new Error(
-      `Invalid cron schedule "${schedule}". Expected at least 5 fields.`,
+  return field.split(",").every((part) => {
+    const match = /^(\*|[a-zA-Z]+|\d+)(?:-([a-zA-Z]+|\d+))?(?:\/(\d+))?$/.exec(
+      part,
     );
+    if (!match) return false;
+    const [, start, end, step] = match;
+    if (step && (+step < 1 || +step > max + 1 || (!end && start !== "*")))
+      return false;
+    if (start === "*") return !end;
+    const low = value(start),
+      high = value(end ?? start);
+    return min <= low && low <= high && high <= max;
+  });
+}
+
+function assertCronSchedule(schedule: string): string {
+  const parts = schedule.trim().split(/[ \t]+/);
+  if (
+    /[^\x20-\x7e\t]/.test(schedule) ||
+    parts.length !== 5 ||
+    !parts.every(checkField)
+  ) {
+    throw new QixError("INVALID_SCHEDULE", "Expected five valid cron fields.");
   }
-  return normalized;
+  return parts.join(" ");
 }
 
 function shellEscapeSingleQuote(value: string): string {
@@ -62,11 +96,17 @@ function parseEnvAssignments(envValues: string[] = []): string {
   const assignments: string[] = [];
   for (const value of envValues) {
     if (!value.includes("=")) {
-      throw new Error(`Invalid --env value "${value}". Expected KEY=VALUE.`);
+      throw new QixError(
+        "INVALID_CRON_FIELD",
+        "Invalid --env assignment. Expected KEY=VALUE.",
+      );
     }
     const [key, ...parts] = value.split("=");
     if (!key || !/^[A-Za-z_][A-Za-z0-9_]*$/.test(key)) {
-      throw new Error(`Invalid environment variable name "${key}".`);
+      throw new QixError(
+        "INVALID_CRON_FIELD",
+        "Invalid environment variable name.",
+      );
     }
     assignments.push(`${key}=${shellEscapeSingleQuote(parts.join("="))}`);
   }
@@ -91,7 +131,7 @@ function looksLikeCronCommandStart(token: string): boolean {
 
 /**
  * Split a cron line (without the trailing `# qix:...` marker) into schedule + command.
- * Supports 5-field (Vixie) and 6-field (e.g. some macOS / Quartz) schedules.
+ * Supports 5-field (Vixie) and legacy 6-field schedules.
  */
 function splitScheduleAndCommand(lineWithoutMarker: string): {
   schedule: string;
@@ -100,10 +140,15 @@ function splitScheduleAndCommand(lineWithoutMarker: string): {
   const tokens = lineWithoutMarker.trim().split(/\s+/);
   if (tokens.length < 6) return null;
 
-  const trySplit = (fieldCount: number): { schedule: string; command: string } | null => {
+  const trySplit = (
+    fieldCount: number,
+  ): { schedule: string; command: string } | null => {
     if (tokens.length < fieldCount + 1) return null;
     const schedule = tokens.slice(0, fieldCount).join(" ");
-    const command = tokens.slice(fieldCount).join(" ");
+    const command = lineWithoutMarker.replace(
+      new RegExp("^" + "(?:\\S+\\s+){" + fieldCount + "}"),
+      "",
+    );
     return { schedule, command };
   };
 
@@ -130,12 +175,22 @@ function parseQixMarker(marker: string): {
   const rest = marker.slice(QIX_MARKER_PREFIX.length);
   const parts = rest.split(":");
   if (parts.length < 2) return null;
-  const scriptName = parts[0]?.trim();
+  let scriptName = parts[0]?.trim();
   const hash = parts[parts.length - 1]?.trim();
-  if (!scriptName || !hash) return null;
+  if (!scriptName || !/^[a-f0-9]{12}$/.test(hash)) return null;
 
+  try {
+    scriptName = normalizeScriptNameInput(scriptName);
+  } catch {
+    return null;
+  }
   const comment =
-    parts.length > 2 ? parts.slice(1, parts.length - 1).join(":").trim() : "";
+    parts.length > 2
+      ? parts
+          .slice(1, parts.length - 1)
+          .join(":")
+          .trim()
+      : "";
 
   return { scriptName, hash, comment: comment || undefined };
 }
@@ -168,11 +223,6 @@ function parseQixCronLine(line: string): CronEntry | null {
   };
 }
 
-/** Lines we write above each qix cron line; removed together on `cron remove`. */
-export function isQixCronHeaderLine(line: string): boolean {
-  return /^\s*#\s*qix cron:/i.test(line.trim());
-}
-
 function buildQixCronHeaderLine(
   scriptName: string,
   schedule: string,
@@ -182,6 +232,19 @@ function buildQixCronHeaderLine(
   return `# qix cron: ${scriptName} @ ${schedule}${labelPart}`;
 }
 
+// A user may have moved jobs around or added their own nearby comments.
+function matchingHeader(line: string | undefined, entry: CronEntry) {
+  if (!line) return undefined;
+  const expected = buildQixCronHeaderLine(
+    entry.scriptName,
+    entry.schedule,
+    entry.comment,
+  );
+  return normalizeCronScheduleExpr(line) === normalizeCronScheduleExpr(expected)
+    ? line.trim()
+    : undefined;
+}
+
 function runCrontab(
   args: string[],
   stdinData?: string,
@@ -189,11 +252,15 @@ function runCrontab(
   return new Promise((resolve, reject) => {
     const child = spawn("crontab", args, {
       stdio: ["pipe", "pipe", "pipe"],
+      env: { ...process.env, LC_ALL: "C" },
     });
 
+    child.stdin.on("error", reject);
     let stdout = "";
     let stderr = "";
 
+    child.stdout.setEncoding("utf8");
+    child.stderr.setEncoding("utf8");
     child.stdout.on("data", (chunk: Buffer | string) => {
       stdout += chunk.toString();
     });
@@ -201,7 +268,7 @@ function runCrontab(
       stderr += chunk.toString();
     });
     child.once("error", (error: Error) => {
-      reject(new Error(`Failed to run crontab: ${error.message}`));
+      reject(error);
     });
     child.once("close", (code: number | null) => {
       resolve({ stdout, stderr, code: typeof code === "number" ? code : 1 });
@@ -217,19 +284,30 @@ function runCrontab(
 async function readCrontabLines(): Promise<string[]> {
   const result = await runCrontab(["-l"]);
   if (result.code === 0) {
-    const text = result.stdout.replace(/\r\n/g, "\n");
-    return text === "" ? [] : text.split("\n").filter((line) => line !== "");
+    const text = result.stdout;
+    return text === "" ? [] : text.replace(/\n$/, "").split("\n");
   }
 
   const noCrontab =
-    result.stderr.toLowerCase().includes("no crontab") ||
-    result.stdout.toLowerCase().includes("no crontab");
+    result.code === 1 &&
+    /^(?:crontab: )?no crontab for [^\r\n]+$/i.test(
+      (result.stderr || result.stdout).trim(),
+    );
   if (noCrontab) return [];
 
   throw new Error(result.stderr.trim() || "Failed to read crontab.");
 }
 
-async function writeCrontabLines(lines: string[]): Promise<void> {
+async function writeCrontabLines(
+  lines: string[],
+  before: string[],
+): Promise<void> {
+  if (JSON.stringify(await readCrontabLines()) !== JSON.stringify(before)) {
+    throw new QixError(
+      "CRON_CONFLICT",
+      "Crontab changed during update. Retry.",
+    );
+  }
   const content = lines.length > 0 ? `${lines.join("\n")}\n` : "";
   const result = await runCrontab(["-"], content);
   if (result.code !== 0) {
@@ -237,7 +315,11 @@ async function writeCrontabLines(lines: string[]): Promise<void> {
   }
 }
 
-function buildMarker(name: string, comment: string | undefined, hash: string): string {
+function buildMarker(
+  name: string,
+  comment: string | undefined,
+  hash: string,
+): string {
   if (!comment) return `${QIX_MARKER_PREFIX}${name}:${hash}`;
   return `${QIX_MARKER_PREFIX}${name}:${comment}:${hash}`;
 }
@@ -245,32 +327,51 @@ function buildMarker(name: string, comment: string | undefined, hash: string): s
 export async function listCronEntries(
   options: ListCronOptions = {},
 ): Promise<CronEntry[]> {
+  const filterName =
+    options.name === undefined
+      ? undefined
+      : normalizeScriptNameInput(options.name);
   const lines = await readCrontabLines();
   const entries: CronEntry[] = [];
 
   for (let i = 0; i < lines.length; i++) {
     const entry = parseQixCronLine(lines[i]);
-    if (!entry) continue;
-    const headerLine =
-      i > 0 && isQixCronHeaderLine(lines[i - 1])
-        ? lines[i - 1].trim()
-        : undefined;
+    if (!entry || (filterName !== undefined && entry.scriptName !== filterName))
+      continue;
+    const headerLine = matchingHeader(lines[i - 1], entry);
     entries.push({ ...entry, headerLine });
   }
 
-  if (options.name) {
-    const filterName = normalizeScriptNameInput(options.name);
-    return entries.filter((entry) => entry.scriptName === filterName);
-  }
   return entries;
 }
 
-export async function addCronEntry(options: AddCronOptions): Promise<CronEntry> {
+export async function addCronEntry(
+  options: AddCronOptions,
+): Promise<CronEntry & { status: "preview" | "added" | "unchanged" }> {
   const schedule = assertCronSchedule(options.schedule);
   const scriptPath = await resolveScriptPathByName(options.name);
   const scriptName = path.basename(scriptPath, ".sh");
   const envPrefix = parseEnvAssignments(options.env);
-  const argsSuffix = options.args ? ` ${options.args.trim()}` : "";
+  const args = options.args ?? [];
+  for (const field of [
+    scriptPath,
+    ...args,
+    ...(options.env ?? []),
+    options.comment ?? "",
+  ]) {
+    if (
+      /[%\x00-\x1f\x7f-\x9f\u2028\u2029]/.test(field) ||
+      /#\s*qix:/.test(field)
+    ) {
+      throw new QixError(
+        "INVALID_CRON_FIELD",
+        "Cron fields cannot contain %, control characters or qix markers.",
+      );
+    }
+  }
+  const argsSuffix = args
+    .map((arg) => " " + shellEscapeSingleQuote(arg))
+    .join("");
   const commandCore = `bash ${shellEscapeSingleQuote(scriptPath)}${argsSuffix}`;
   const command = envPrefix ? `${envPrefix} ${commandCore}` : commandCore;
   const normalizedComment = options.comment?.trim();
@@ -295,22 +396,24 @@ export async function addCronEntry(options: AddCronOptions): Promise<CronEntry> 
   };
 
   if (options.dryRun) {
-    return entry;
+    return { ...entry, status: "preview" };
   }
 
   const lines = await readCrontabLines();
-  const markerTail = ` # ${marker}`;
-  const exists = lines.some((line) => {
-    const t = line.trimEnd();
-    return t === raw.trim() || t.endsWith(markerTail);
-  });
-  if (!exists) {
-    lines.push(headerLine);
-    lines.push(raw);
-    await writeCrontabLines(lines);
+  let exists = false;
+  for (const line of lines) {
+    const active = parseQixCronLine(line);
+    if (active?.marker !== marker) continue;
+    if (active.schedule !== schedule || active.command !== command)
+      throw new QixError(
+        "CRON_CONFLICT",
+        `The tagged job for "${scriptName}" was edited. Review it with qix cron list before retrying.`,
+      );
+    exists = true;
   }
-
-  return entry;
+  if (exists) return { ...entry, status: "unchanged" };
+  await writeCrontabLines([...lines, headerLine, raw], lines);
+  return { ...entry, status: "added" };
 }
 
 function normalizeCronScheduleExpr(expr: string): string {
@@ -340,6 +443,18 @@ function shouldRemoveEntry(
 export async function removeCronEntries(
   options: RemoveCronOptions,
 ): Promise<{ removed: CronEntry[] }> {
+  const filters = [options.schedule, options.comment].filter(
+    (value) => value !== undefined,
+  );
+  if (!options.all && !filters.length)
+    throw new QixError(
+      "INVALID_ARGUMENT",
+      "Specify --all, --schedule, or --comment to remove entries.",
+    );
+  if (options.all && filters.length)
+    throw new QixError("INVALID_ARGUMENT", "Use --all alone.");
+  if (filters.some((value) => !value.trim()))
+    throw new QixError("INVALID_ARGUMENT", "Removal filters cannot be blank.");
   const targetName = normalizeScriptNameInput(options.name);
   const lines = await readCrontabLines();
   const removed: CronEntry[] = [];
@@ -351,21 +466,15 @@ export async function removeCronEntries(
     if (!shouldRemoveEntry(entry, targetName, options)) continue;
 
     toRemove.add(i);
-    if (i > 0 && isQixCronHeaderLine(lines[i - 1])) {
-      toRemove.add(i - 1);
-    }
-
-    const headerLine =
-      i > 0 && isQixCronHeaderLine(lines[i - 1])
-        ? lines[i - 1].trim()
-        : undefined;
+    const headerLine = matchingHeader(lines[i - 1], entry);
+    if (headerLine) toRemove.add(i - 1);
     removed.push({ ...entry, headerLine });
   }
 
   const kept = lines.filter((_, index) => !toRemove.has(index));
 
   if (!options.dryRun && removed.length > 0) {
-    await writeCrontabLines(kept);
+    await writeCrontabLines(kept, lines);
   }
 
   return { removed };

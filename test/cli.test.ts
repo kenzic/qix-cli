@@ -161,7 +161,7 @@ describe("qix cli", () => {
     await access(stored, constants.F_OK);
 
     const storedStat = await stat(stored);
-    expect(storedStat.mode & 0o777).toBe(0o755);
+    expect(storedStat.mode & 0o777).toBe(0o700);
   });
 
   it("add --move moves source script into managed directory", async () => {
@@ -415,7 +415,7 @@ describe("qix cli", () => {
     const check = spawnSync(
       "bash",
       [
-        "-lc",
+        "-c",
         `source "${completionPath}"
 COMP_WORDS=(qix run de)
 COMP_CWORD=2
@@ -712,18 +712,7 @@ echo x
     const binDir = path.join(cwd, "bin");
     const dbPath = await createCrontabMock(binDir, home);
 
-    expect(
-      runCli(
-        [
-          "cron",
-          "add",
-          "brew-upgrade",
-          "--schedule",
-          "0 0 10 * * *",
-        ],
-        { home, cwd, pathPrefix: binDir },
-      ).status,
-    ).toBe(0);
+    await writeFile(dbPath, "0 0 10 * * * bash '/legacy.sh' # qix:brew-upgrade:123456abcdef\n");
 
     const removed = runCli(
       [
@@ -786,7 +775,7 @@ echo x
     const promptContent = await readFile(promptFile, "utf8");
     expect(promptContent).toMatch(/set -euo pipefail/);
     expect(promptContent).toMatch(/verbose|VERBOSE/);
-    expect(promptContent).toMatch(/qix add/);
+    expect(promptContent).toMatch(/qix install/);
   });
 
   it("make rejects unknown provider", async () => {

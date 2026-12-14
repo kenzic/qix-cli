@@ -1,31 +1,47 @@
 import type { Command } from "commander";
-import { listScripts } from "../../script-store.js";
-import type { ListedScript } from "../../script-store.js";
+import { listScripts, scriptNames } from "../../script-store.js";
+import { listCronEntries } from "../../cron-store.js";
 import { formatListTable } from "../format.js";
+import { structured, output, Options } from "../output.js";
 
-export const registerListCommand = (program: Command): void => {
-  program
-    .command("list")
-    .alias("ls")
-    .description("List all scripts")
-    .option("--plain", "one script per line (name or name — description)")
-    .option("--json", "output as JSON array")
-    .action(async (options: { plain?: boolean; json?: boolean }) => {
-      const scripts = await listScripts();
-      if (options.json) {
-        const out = scripts.map(({ name, description }: ListedScript) =>
-          description ? { name, description } : { name },
-        );
-        console.log(JSON.stringify(out, null, 2));
-        return;
+export function registerListCommand(program: Command) {
+  const list = structured(
+    program.command("list").alias("ls").description("List global scripts"),
+  ).option("--names", "only print names, without reading scripts");
+  const search = structured(
+    program
+      .command("search <query>")
+      .description("Search names, descriptions and tags"),
+  );
+  for (const cmd of [list, search]) {
+    cmd.option("--plain", "one script per line").action(async (...args) => {
+      const opts = cmd.opts<Options & { names?: boolean; plain?: boolean }>();
+      if (opts.names) {
+        const names = await scriptNames();
+        return output(opts, names, names.join("\n"));
       }
-      if (options.plain) {
-        for (const { name, description } of scripts) {
-          const line = description ? `${name} — ${description}` : name;
-          console.log(line);
+      const scripts = await listScripts(cmd === search ? args[0] : "");
+      if (!opts.plain && scripts.length) {
+        const jobs = await listCronEntries().catch(() => undefined);
+        if (jobs) {
+          const scheduled = new Set(jobs.map((job) => job.scriptName));
+          for (const s of scripts) s.scheduled = scheduled.has(s.name);
         }
-        return;
       }
-      console.log(formatListTable(scripts));
+      if (opts.json) return output(opts, scripts, "");
+      const lines = scripts.map((s) => ({
+        ...s,
+        description: s.description?.replace(/\s+/g, " "),
+      }));
+      output(
+        opts,
+        scripts,
+        opts.plain
+          ? lines
+              .map((s) => s.name + (s.description ? " — " + s.description : ""))
+              .join("\n")
+          : formatListTable(lines),
+      );
     });
-};
+  }
+}

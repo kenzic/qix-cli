@@ -1,6 +1,6 @@
 export interface MakeLaunchOptions {
   scriptName: string;
-  promptFilePath: string;
+  prompt: string;
   cwd: string;
 }
 

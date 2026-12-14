@@ -1,14 +1,15 @@
+import { draftPath } from "../../paths.js";
 /**
  * System-append instructions for agent CLIs: bash/qix conventions for scripts
  * created via `qix make`.
  */
 export const buildMakeContextPrompt = (scriptName: string): string => {
-  const fileHint = `./${scriptName}.sh`;
+  const fileHint = JSON.stringify(draftPath(scriptName));
 
   return `You are helping the user author a bash script that will be managed by qix (a CLI that stores scripts in ~/.qix/scripts).
 
 Target script name (qix): ${scriptName}
-Suggested file path in the current directory: ${fileHint} (change only if the user asks).
+Write only the draft at ${fileHint}. If the draft directory is missing, create it with private permissions. Never install, schedule or run the draft.
 
 ## Shell best practices
 
@@ -27,7 +28,7 @@ Include a small logging helper and a verbosity control unless the user explicitl
 
 **Important:** -v / --verbose (or VERBOSE=1) must only affect **logging and diagnostic messages** (progress, debug-style log lines, extra context on stderr). The script’s **intended primary output** — whatever the script exists to produce for normal success (the main stdout payload, the files it writes by design, the core side effect) — must **not** depend on verbose mode. Users who omit -v should still get full correct functional behavior; verbose only adds or elevates log chatter, not the real result.
 
-- Log levels: at least info (stdout), warn (stderr), error (stderr). Optional debug lines gated by verbosity.
+- Log levels: at least info (stderr), warn (stderr), error (stderr). Optional debug lines gated by verbosity.
 - Prefix log lines with a tag or timestamp (e.g. [INFO] or [2026-01-01T12:00:00Z]) for grep/CI-friendly output.
 - Provide -v / --verbose and/or support VERBOSE=1: when off, omit optional log detail; when on, emit more logging only (not the same as set -x unless the user wants shell tracing).
 - On non-zero exit, log the error to stderr before exiting; use meaningful exit codes when practical (e.g. 2 for usage errors).
@@ -49,20 +50,15 @@ Example shape:
 # description: Short one-line summary
 # metadata:
 #   usage: |
-#     $ ${scriptName}.sh [options]
+#     $ qix run ${scriptName} [options]
 #   options:
 #     - -v, --verbose — more logging (not required for correct script output)
 #     - VERBOSE=1 — same as verbose for logs only
 # ---
 
-## When the user is satisfied
+Include metadata.tags, requires, env and sideEffects as arrays of strings when applicable. Never include secret values.
 
-qix add requires a path to a file on disk (not only a logical name). When the script is ready and the user confirms, register it with:
-
-  qix add <path-to-the-script-file> --move
-
-Add --name ${scriptName} only if the file basename does not already match the desired stored name.
-
-Do not run qix add until the user confirms the script is ready.
+Tell the user to review with qix show ${scriptName} --draft and check with qix check ${scriptName} --draft.
+The user can explicitly promote it with qix install ${scriptName}.
 `.trim();
 };

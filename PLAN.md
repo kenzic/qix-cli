@@ -1,0 +1,67 @@
+# qix implementation plan
+
+qix manages one personal Bash library per user. A human or agent should be able to discover a capability, inspect its source, draft an improvement, install it explicitly and recover an earlier version from any directory.
+
+## Start here
+
+All four phases are implemented. Release numbering is deferred. No release has been published as part of this work.
+
+Start with `git status --short` and `git log -1 --oneline`. Check for `src/cli/commands/library.ts`, `src/diagnostics.ts`, `test/library.test.ts` and `.github/workflows/ci.yml`. A checkout of the base commit `af27356` alone lacks the changes. If the implementation is present, **start at the open verification checklist**. If it is absent, obtain the working changes or implement the milestones in order.
+
+Use the [README](README.md) for CLI examples, metadata format, JSON behavior and migration notes. Keep scripts as individual files under `~/.qix`. Project discovery, a daemon, a database, a registry and sandboxing are outside this plan. Running a script grants it the caller's privileges.
+
+## Implementation milestones
+
+### Phase 1 — Protect the library and crontab
+
+- [x] Centralize name normalization and filesystem checks in `src/names.ts`, `src/paths.ts` and `src/script-store.ts`. Accept one optional `.sh` suffix. Reject ambiguous names, nonregular targets, self-overwrites and moves of symlinks. Use mode `0700` for new directories and managed scripts. Leave external targets untouched.
+- [x] Serialize qix writers. Stage and validate replacements in the destination directory, publish atomically and remove move sources only after success. Never overwrite an existing entry without explicit authorization.
+- [x] Read at most 64 KiB of opening comments per script with bounded concurrency. Parse data-only YAML and retain shell documentation fallback. Escape terminal controls. Complete from validated names without reading descriptions.
+- [x] In `src/cron-store.ts`, validate five cron fields for new jobs. Replace raw `--args` with repeated literal `--arg` values. Reject control characters, percent signs and embedded markers. Redact environment assignments, preserve unrelated lines and recheck the crontab before writing. Keep legacy six-field jobs removable.
+
+**Acceptance.** A failed replacement preserves the previous script and move source. Concurrent creates have one winner. Completion never expands metadata. Invalid schedules cause no crontab write. Adding and removing a job preserves unrelated entries.
+
+### Phase 2 — Complete everyday management
+
+- [x] Register `show`, `path`, `edit`, `remove`/`rm`, `rename`/`mv`, `search`, `check` and `doctor` in the CLI. Support search by name, description and tag. Surface broken links and scheduled status.
+- [x] Block removal and rename of scheduled scripts. Unlink only the library reference. Stage managed edits, detect competing edits and preserve unsaved work on conflicts.
+- [x] Check Bash syntax without executing script bodies, validate declared dependencies and report library problems. Make permission repair explicit. Generate Bash and Zsh command suggestions from the registered commands.
+
+**Acceptance.** A linked file survives removal with unchanged permissions. Checks identify missing dependencies and malformed headers. Inspection and dry runs leave library contents unchanged.
+
+### Phase 3 — Support unattended agents
+
+- [x] Share output and confirmation behavior through `src/cli/output.ts` and `src/cli.ts`. Support JSON discovery and management, structured errors, dry runs and explicit confirmation. Preserve `list --json` as an array and add `list --names`.
+- [x] Accept `qix add - --name NAME`. Expose usage, tags, requirements, environment names, examples and side effects. Treat metadata as untrusted declarations.
+- [x] Preserve `run` arguments, streams and exit status, including literal `--` and `--json`. Keep interactive editors and provider sessions separate from JSON workflows.
+
+**Acceptance.** JSON mode never prompts. Invocation errors produce a machine-readable error on stderr. Diagnostic reports remain readable on stdout even if checks fail. A script receives all arguments following its name unchanged.
+
+### Phase 4 — Author and recover global scripts
+
+- [x] Use `~/.qix/drafts/NAME/NAME.sh` for authoring. Offer Claude Code, Codex, `--template` and `--prompt`. Resolve the provider from the CLI flag, then global config, then Claude Code.
+- [x] Support `show`, `path` and `check` with `--draft`. Validate staged contents during `install`. Never automatically execute or promote a generated script.
+- [x] Keep ten private revisions per name under `~/.qix/history`. Implement `history`, `diff` and `restore`. Exclude linked targets. Renaming leaves earlier history under the old name.
+
+**Acceptance.** Authoring leaves the caller's project untouched. Failed validation preserves both the draft and the installed version. Restoring after removal recovers the recorded contents.
+
+## Open verification and release checklist
+
+- [x] All 79 tests passed locally on macOS under Node 22.20.0, 24.23.0 and 26.15.0. The suites use temporary homes and mock crontab and provider executables. Run the Node versions sequentially on a shared machine to avoid contention between subprocess-heavy tests.
+- [x] The installed npm tarball passed the Node 22 smoke test covering argument forwarding, JSON inspection, draft creation and installation, mock schedules, removal, restore, checks and shell completion syntax. The dependency audit reported no known vulnerabilities.
+
+Run these commands from the repository root with the pnpm version pinned in `package.json`.
+
+```sh
+pnpm install --frozen-lockfile
+pnpm test
+pnpm run test:package
+pnpm audit
+git diff --check
+```
+
+- [ ] Verify the GitHub Actions matrix on Ubuntu and macOS with Node 22, 24 and 26. Record the run and any platform-specific failures here.
+- [ ] Verify both real provider CLIs in a disposable account with a harmless draft. Confirm the draft location, review the result and check that no file was installed or executed automatically.
+- [ ] In a disposable account with cron available, compare the crontab before and after adding, listing and removing a harmless job. Verify literal arguments, redaction and preservation of unrelated lines. Keep the user's live crontab untouched.
+- [x] Review the implementation across phases. Regression tests cover changed files during validation and backup, scheduled aliases, cron job drift and blank selectors. qix serializes its own writers. External writers can still race filesystem operations or crontab installation after the final checks. See the README for interrupted writer recovery.
+- [ ] Before a release, include all new files, choose the release version, document breaking changes and rerun the checks against the release candidate. Publishing is a separate release action.
