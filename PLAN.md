@@ -65,6 +65,12 @@ The numbered items below correspond to the review of `e85e654`. Regression cover
 - [x] **3** Report a symlinked `~/.qix/scripts` once in `doctor`. The directory remains blocked pending a decision on support.
 - [x] On macOS with Node 22.20.0, `pnpm test` passed all 95 tests and `pnpm run test:package` passed afterward.
 
+### Follow-up on `1394d21`
+
+- [x] Added 14 CLI tests covering all eight requested scenarios before editing the parser. On `1394d21`, 11 tests failed across cases 1–3, 5, 6 and 8. The valid header and both decorative divider examples passed.
+- [x] Skip blank and whitespace-only lines after the optional BOM and shebang. A first nonblank `# ---` starts an explicit header. Malformed headers fail `info`, `check` and `install` with `INVALID_METADATA`, and failed installation preserves the draft. A preceding title comment still allows decorative dividers.
+- [x] On macOS with Node 22.20.0, `pnpm test` passed all 109 tests, followed by a successful `pnpm run test:package`.
+
 ## Open verification and release checklist
 
 - [x] The original 91 tests passed at `a6e8e5f` on macOS under Node 22.20.0, 24.23.0 and 26.15.0. The suites use temporary homes and mock crontab and provider executables. Run the Node versions sequentially on a shared machine to avoid contention between subprocess-heavy tests.

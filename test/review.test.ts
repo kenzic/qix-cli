@@ -13,7 +13,7 @@ import {
 } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { afterEach, beforeEach, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 const cli = path.resolve("dist/cli.js");
 let home: string, root: string, jobs: string, env: NodeJS.ProcessEnv;
@@ -114,7 +114,7 @@ it("recognizes headers after introductory comments, but stops at the first comma
   expect(run(["info", "demo"]).stdout).not.toContain("Backup");
 });
 
-it.each([
+const decorativeComments = [
   [
     "# deploy.sh - Deploy the site\n# ---\n# Usage: deploy.sh <env>",
     "Deploy the site",
@@ -123,7 +123,9 @@ it.each([
     "# deploy.sh\n# ---\n# Deploys the site to production.\n# ---",
     "Deploys the site to production.",
   ],
-])(
+] as const;
+
+it.each(decorativeComments)(
   "treats decorative dividers as shell docs in %s",
   async (comments, summary) => {
     await seed(
@@ -136,6 +138,82 @@ it.each([
     run(["check", "demo"]);
   },
 );
+
+describe("blank lines before headers", () => {
+  const shebang = "#!/usr/bin/env bash\n";
+  const unclosed =
+    "# ---\n# description: Missing close\n# metadata:\n#   requires: [no-such-tool-xyz]\necho hi\n";
+
+  describe.each([
+    ["one blank line", shebang + "\n" + unclosed],
+    ["multiple whitespace lines", shebang + "\n   \n\n" + unclosed],
+    [
+      "invalid field type",
+      shebang + "\n# ---\n# metadata:\n#   requires: jq\n# ---\necho hi\n",
+    ],
+    ["no shebang", "\n\n" + unclosed],
+    [
+      "BOM and CRLF",
+      ("\uFEFF" + shebang + "\n" + unclosed).replaceAll("\n", "\r\n"),
+    ],
+  ])("%s", (_, body) => {
+    it.each(["info", "check"])(
+      "%s rejects malformed metadata",
+      async (command) => {
+        await seed(body);
+        const result = run([command, "demo", "--json"], 1);
+        const problem =
+          command === "info"
+            ? JSON.parse(result.stderr).error
+            : JSON.parse(result.stdout)[0];
+        expect(problem.code).toBe("INVALID_METADATA");
+        if (body.includes("Missing close"))
+          expect(problem.message).toContain("Unclosed qix header");
+      },
+    );
+  });
+
+  it("enforces requirements in a valid header", async () => {
+    await seed(
+      shebang +
+        "\n# ---\n# description: Valid after blank\n# metadata:\n#   requires: [no-such-tool-xyz]\n# ---\necho hi\n",
+    );
+    expect(JSON.parse(run(["info", "demo", "--json"]).stdout).description).toBe(
+      "Valid after blank",
+    );
+    expect(
+      JSON.parse(run(["check", "demo", "--json"], 1).stdout)[0],
+    ).toMatchObject({
+      code: "MISSING_DEPENDENCY",
+      message: expect.stringContaining("no-such-tool-xyz"),
+    });
+  });
+
+  it.each(decorativeComments)(
+    "keeps shell docs for %s",
+    async (comments, summary) => {
+      await seed(shebang + "\n" + comments + "\necho deploy\n");
+      expect(
+        JSON.parse(run(["info", "demo", "--json"]).stdout).description,
+      ).toContain(summary);
+      run(["check", "demo"]);
+    },
+  );
+
+  it("rejects installation and preserves the malformed draft", async () => {
+    const draft = JSON.parse(
+      run(["make", "demo", "--template", "--json"]).stdout,
+    ).path;
+    const body = shebang + "\n" + unclosed;
+    await writeFile(draft, body);
+    const result = run(["install", "demo", "--json"], 1);
+    expect(JSON.parse(result.stderr).error.code).toBe("INVALID_METADATA");
+    expect(await readFile(draft, "utf8")).toBe(body);
+    await expect(lstat(script("demo"))).rejects.toMatchObject({
+      code: "ENOENT",
+    });
+  });
+});
 
 it("keeps explicit headers strict after a BOM and shebang", async () => {
   await seed(

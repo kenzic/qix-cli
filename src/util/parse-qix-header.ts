@@ -6,7 +6,8 @@ export function parseQixHeader(
 ): Record<string, unknown> | null {
   // Only scan opening comments. Never interpret a heredoc or script body as metadata.
   const lines = content.split(/\r?\n/);
-  const first = lines[0].startsWith("#!") ? 1 : 0;
+  let first = lines[0].startsWith("#!") ? 1 : 0;
+  while (first < lines.length && !lines[first].trim()) first++;
   let start = first;
   for (; start < lines.length; start++) {
     const line = lines[start].trim();
