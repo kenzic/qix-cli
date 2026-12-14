@@ -1,28 +1,30 @@
 import type { ListedScript } from "../script-store.js";
 
 export const formatListTable = (scripts: ListedScript[]): string => {
-  if (scripts.length === 0) {
-    return "Name  Description\n----  -----------\n";
-  }
   const nameHeader = "Name";
   const descHeader = "Description";
-  const nameWidth = Math.max(
+  const nameWidth = scripts.reduce(
+    (width, script) => Math.max(width, script.name.length),
     nameHeader.length,
-    ...scripts.map((s) => s.name.length),
   );
-  const descWidth = Math.max(
-    descHeader.length,
-    ...scripts.map((s) => (s.description || "").length),
-  );
-  const pad = (s: string, w: number) => s.padEnd(w);
-  const sep = "-".repeat(nameWidth) + "  " + "-".repeat(descWidth);
   const rows = [
-    pad(nameHeader, nameWidth) + "  " + pad(descHeader, descWidth),
-    sep,
-    ...scripts.map(
-      ({ name, description }) =>
-        pad(name, nameWidth) + "  " + pad(description || "", descWidth),
-    ),
+    nameHeader.padEnd(nameWidth) + "  Status                " + descHeader,
+    "-".repeat(nameWidth) + "  --------------------  -----------",
+    ...scripts.map((s) => {
+      const status = [
+        s.status === "ok" ? s.kind : s.status,
+        s.scheduled ? "scheduled" : "",
+      ]
+        .filter(Boolean)
+        .join(", ");
+      return (
+        s.name.padEnd(nameWidth) +
+        "  " +
+        status.padEnd(20) +
+        "  " +
+        (s.description ?? "")
+      );
+    }),
   ];
   return rows.join("\n");
 };
@@ -45,10 +47,13 @@ export const formatMetadataTable = (
   const valueHeader = "Value";
   const keys = entries.map(([k]) => k);
   const values = entries.map(([, v]) => formatMetadataValue(v));
-  const keyWidth = Math.max(keyHeader.length, ...keys.map((k) => k.length));
-  const valueWidth = Math.max(
-    valueHeader.length,
-    ...values.map((s) => s.length),
+  const keyWidth = Math.min(
+    40,
+    Math.max(keyHeader.length, ...keys.map((k) => k.length)),
+  );
+  const valueWidth = Math.min(
+    80,
+    Math.max(valueHeader.length, ...values.map((s) => s.length)),
   );
   const pad = (s: string, w: number) => s.padEnd(w);
   const sep = "-".repeat(keyWidth) + "  " + "-".repeat(valueWidth);
@@ -56,8 +61,7 @@ export const formatMetadataTable = (
     pad(keyHeader, keyWidth) + "  " + pad(valueHeader, valueWidth),
     sep,
     ...entries.map(
-      ([k, v]) =>
-        pad(k, keyWidth) + "  " + pad(formatMetadataValue(v), valueWidth),
+      ([k, v]) => pad(k, keyWidth) + "  " + formatMetadataValue(v),
     ),
   ];
   return rows.join("\n");

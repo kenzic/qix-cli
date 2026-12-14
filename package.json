@@ -9,17 +9,19 @@
     "url": "https://github.com/kenzic/qix-cli.git"
   },
   "files": [
-    "dist"
+    "dist",
+    "skills/qix/SKILL.md"
   ],
   "type": "module",
   "bin": {
     "qix": "./dist/cli.js"
   },
   "scripts": {
-    "build": "tsc",
+    "build": "pnpm run clean && tsc",
     "clean": "rm -rf dist",
-    "prepublishOnly": "pnpm run build",
-    "test": "vitest run",
+    "prepublishOnly": "pnpm test && pnpm run test:package",
+    "test:package": "bash test/package.sh",
+    "test": "pnpm run build && vitest run",
     "test:watch": "vitest"
   },
   "packageManager": "pnpm@10.12.1",
@@ -28,12 +30,13 @@
   },
   "dependencies": {
     "commander": "^12.1.0",
-    "gray-matter": "^4.0.3"
+    "yaml": "^2.9.1"
   },
   "devDependencies": {
-    "@types/node": "^22.10.1",
-    "@vitest/coverage-v8": "^2.1.0",
-    "typescript": "^5.7.2",
-    "vitest": "^2.1.0"
+    "@types/node": "^22.20.8",
+    "@vitest/coverage-v8": "^4.1.12",
+    "typescript": "^5.9.3",
+    "vite": "^7.3.8",
+    "vitest": "^4.1.12"
   }
 }

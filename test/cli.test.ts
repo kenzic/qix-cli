@@ -28,6 +28,9 @@ async function setupSandbox(): Promise<{ home: string; cwd: string }> {
 
   await mkdir(home, { recursive: true });
   await mkdir(cwd, { recursive: true });
+  await writeFile(path.join(home, "crontab"), "#!/bin/sh\nexit 0\n", {
+    mode: 0o700,
+  });
 
   return { home, cwd };
 }
@@ -54,7 +57,7 @@ function runCli(
     env?: Record<string, string>;
   }
 ): { status: number | null; stdout: string; stderr: string } {
-  const basePath = process.env.PATH || "";
+  const basePath = home + path.delimiter + (process.env.PATH || "");
   const composedPath = pathPrefix ? `${pathPrefix}:${basePath}` : basePath;
   const result = spawnSync(process.execPath, [cliPath, ...args], {
     cwd,
@@ -161,7 +164,7 @@ describe("qix cli", () => {
     await access(stored, constants.F_OK);
 
     const storedStat = await stat(stored);
-    expect(storedStat.mode & 0o777).toBe(0o755);
+    expect(storedStat.mode & 0o777).toBe(0o700);
   });
 
   it("add --move moves source script into managed directory", async () => {
@@ -415,7 +418,7 @@ describe("qix cli", () => {
     const check = spawnSync(
       "bash",
       [
-        "-lc",
+        "-c",
         `source "${completionPath}"
 COMP_WORDS=(qix run de)
 COMP_CWORD=2
@@ -712,18 +715,7 @@ echo x
     const binDir = path.join(cwd, "bin");
     const dbPath = await createCrontabMock(binDir, home);
 
-    expect(
-      runCli(
-        [
-          "cron",
-          "add",
-          "brew-upgrade",
-          "--schedule",
-          "0 0 10 * * *",
-        ],
-        { home, cwd, pathPrefix: binDir },
-      ).status,
-    ).toBe(0);
+    await writeFile(dbPath, "0 0 10 * * * bash '/legacy.sh' # qix:brew-upgrade:123456abcdef\n");
 
     const removed = runCli(
       [
@@ -782,11 +774,13 @@ echo x
     expect(argsContent).toContain("--append-system-prompt-file");
     expect(argsContent).toContain("-n");
     expect(argsContent).toContain("qix-make:my-script");
+    expect(argsContent).toContain('Ask me "What should my-script.sh do?"');
+    expect(argsContent).toContain("wait for my answer");
 
     const promptContent = await readFile(promptFile, "utf8");
     expect(promptContent).toMatch(/set -euo pipefail/);
     expect(promptContent).toMatch(/verbose|VERBOSE/);
-    expect(promptContent).toMatch(/qix add/);
+    expect(promptContent).toMatch(/qix install/);
   });
 
   it("make rejects unknown provider", async () => {

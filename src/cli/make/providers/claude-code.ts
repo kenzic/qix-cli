@@ -1,55 +1,26 @@
-import { spawn } from "node:child_process";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import path from "node:path";
 import type { MakeProvider } from "../types.js";
-
-const DEFAULT_BIN = "claude";
-
-const getClaudeBin = (): string =>
-  process.env.QIX_MAKE_CLAUDE_BIN?.trim() || DEFAULT_BIN;
+import { launchProvider } from "./launch.js";
 
 export const claudeCodeProvider: MakeProvider = {
   id: "claude-code",
   description: "Claude Code CLI (claude)",
-  launch: async ({
-    scriptName,
-    promptFilePath,
-    cwd,
-  }): Promise<number> => {
-    const bin = getClaudeBin();
-    const initialMessage =
-      `Help me write a bash script for qix named "${scriptName}". ` +
-      `Prefer saving as ./${scriptName}.sh in the current working directory unless we agree otherwise.`;
-
-    const args: string[] = [
-      "--append-system-prompt-file",
-      promptFilePath,
-      "-n",
-      `qix-make:${scriptName}`,
-      initialMessage,
-    ];
-
-    return new Promise((resolve, reject) => {
-      const child = spawn(bin, args, {
-        cwd,
-        stdio: "inherit",
-      });
-
-      child.once("error", (error: NodeJS.ErrnoException) => {
-        if (error.code === "ENOENT") {
-          reject(
-            new Error(
-              `Could not run "${bin}". Install Claude Code and ensure it is on PATH, or set QIX_MAKE_CLAUDE_BIN to the executable path.`,
-            ),
-          );
-          return;
-        }
-        reject(
-          new Error(`Failed to start ${bin}: ${error.message}`),
-        );
-      });
-
-      child.once("close", (code: number | null) => {
-        resolve(typeof code === "number" ? code : 1);
-      });
-    });
+  async launch({ scriptName, prompt, request, cwd }) {
+    const temp = await mkdtemp(path.join(cwd, ".prompt-"));
+    try {
+      const file = path.join(temp, "prompt.txt");
+      await writeFile(file, prompt, { flag: "wx", mode: 0o600 });
+      const args = [
+        "--append-system-prompt-file",
+        file,
+        "-n",
+        `qix-make:${scriptName}`,
+        request,
+      ];
+      return await launchProvider("claude", "QIX_MAKE_CLAUDE_BIN", args, cwd);
+    } finally {
+      await rm(temp, { recursive: true, force: true });
+    }
   },
 };
