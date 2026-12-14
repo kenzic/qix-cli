@@ -114,6 +114,38 @@ it("recognizes headers after introductory comments, but stops at the first comma
   expect(run(["info", "demo"]).stdout).not.toContain("Backup");
 });
 
+it.each([
+  [
+    "# deploy.sh - Deploy the site\n# ---\n# Usage: deploy.sh <env>",
+    "Deploy the site",
+  ],
+  [
+    "# deploy.sh\n# ---\n# Deploys the site to production.\n# ---",
+    "Deploys the site to production.",
+  ],
+])(
+  "treats decorative dividers as shell docs in %s",
+  async (comments, summary) => {
+    await seed(
+      `#!/usr/bin/env bash\n${comments}\nset -euo pipefail\necho deploy\n`,
+    );
+    expect(
+      JSON.parse(run(["info", "demo", "--json"]).stdout).description,
+    ).toContain(summary);
+    expect(JSON.parse(run(["list", "--json"]).stdout)[0].status).toBe("ok");
+    run(["check", "demo"]);
+  },
+);
+
+it("keeps explicit headers strict after a BOM and shebang", async () => {
+  await seed(
+    "\uFEFF#!/bin/bash\n# ---\n# description: Missing close\necho demo\n",
+  );
+  expect(run(["info", "demo", "--json"], 1).stderr).toContain(
+    "INVALID_METADATA",
+  );
+});
+
 it("accepts BOM-prefixed CRLF headers", async () => {
   await seed(
     "\uFEFF#!/bin/bash\r\n# ---\r\n# description: Available\r\n# ---\r\n",
@@ -183,6 +215,21 @@ it("reads legacy group-writable directories through a root link and repairs the 
   expect(run(["run", "other"]).stdout).toBe("ready\n");
 });
 
+it("reports a symlinked scripts directory once and leaves it blocked", async () => {
+  await mkdir(root, { mode: 0o700 });
+  const target = path.join(home, "external");
+  await mkdir(target);
+  await writeFile(path.join(target, "demo.sh"), "echo external\n");
+  const scripts = path.join(root, "scripts");
+  await symlink(target, scripts);
+  const report = JSON.parse(run(["doctor", "--json"], 1).stdout);
+  expect(report.issues).toEqual([
+    `Internal library directories cannot be symlinks: ${scripts}`,
+  ]);
+  run(["list"], 1);
+  run(["run", "demo"], 1);
+});
+
 it("does not report orphan jobs when the scripts directory cannot be inspected", async () => {
   await seed();
   await chmod(path.dirname(script("demo")), 0o777);
@@ -226,7 +273,11 @@ it("allows old marker labels for list and removal only", async () => {
   expect(
     run(["cron", "add", "..", "--schedule", "0 1 * * *", "--json"], 1).stderr,
   ).toContain("INVALID_NAME");
-  run(["cron", "remove", "--", "-deploy", "--all"]);
+  run(["cron", "remove", "--", "-deploy", "--all"], 1);
+  expect(await readFile(jobs, "utf8")).toContain("qix:-deploy:");
+  run(["cron", "remove", "--json", "--dry-run", "--all", "--", "-deploy"]);
+  expect(await readFile(jobs, "utf8")).toContain("qix:-deploy:");
+  run(["cron", "remove", "--all", "--", "-deploy"]);
   run(["cron", "remove", "..", "--all"]);
   expect(await readFile(jobs, "utf8")).toBe(job("demo"));
 });

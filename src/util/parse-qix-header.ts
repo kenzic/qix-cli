@@ -6,13 +6,16 @@ export function parseQixHeader(
 ): Record<string, unknown> | null {
   // Only scan opening comments. Never interpret a heredoc or script body as metadata.
   const lines = content.split(/\r?\n/);
-  let start = 0;
+  const first = lines[0].startsWith("#!") ? 1 : 0;
+  let start = first;
   for (; start < lines.length; start++) {
     const line = lines[start].trim();
     if (line === "# ---") break;
     if (line && !line.startsWith("#")) return null;
   }
   if (start === lines.length) return null;
+  // A later divider may just separate paragraphs in ordinary shell docs.
+  const explicitHeader = start === first;
   const body: string[] = [];
   for (const line of lines.slice(start + 1)) {
     if (line.trim() === "# ---") {
@@ -46,6 +49,7 @@ export function parseQixHeader(
         }
         return data;
       } catch {
+        if (!explicitHeader) return null;
         throw new QixError(
           "INVALID_METADATA",
           "Invalid qix YAML header or metadata fields.",
@@ -55,6 +59,7 @@ export function parseQixHeader(
     if (!/^\s*#/.test(line)) break;
     body.push(line.replace(/^\s*# ?/, ""));
   }
+  if (!explicitHeader) return null;
   throw new QixError(
     "INVALID_METADATA",
     "Unclosed qix header. Use commented YAML and close within 64 KiB.",

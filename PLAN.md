@@ -58,9 +58,16 @@ The numbered items below correspond to the review of `e85e654`. Regression cover
 - [x] **9** Allow a managed copy to replace its own link while preserving the external source and rejecting destructive aliases.
 - [x] **11** Require explicit authorization before reviving an orphan schedule on add, link, install, rename or restore.
 
+### Follow-up on `a6e8e5f`
+
+- [x] **1** Treat `# ---` on the first line after an optional BOM and shebang as an explicit header. Later dividers in opening comments fall back to shell documentation unless they enclose a valid YAML mapping. Both decorative divider examples pass `info`, `list` and `check`.
+- [x] **2** Remove the cron argument rewrite. Use `qix cron remove --all -- -deploy` and put options before `--`. A misplaced trailing `--all` fails without modifying the crontab.
+- [x] **3** Report a symlinked `~/.qix/scripts` once in `doctor`. The directory remains blocked pending a decision on support.
+- [x] On macOS with Node 22.20.0, `pnpm test` passed all 95 tests and `pnpm run test:package` passed afterward.
+
 ## Open verification and release checklist
 
-- [x] All 91 tests passed locally on macOS under Node 22.20.0, 24.23.0 and 26.15.0 after the PR review fixes. The suites use temporary homes and mock crontab and provider executables. Run the Node versions sequentially on a shared machine to avoid contention between subprocess-heavy tests.
+- [x] The original 91 tests passed at `a6e8e5f` on macOS under Node 22.20.0, 24.23.0 and 26.15.0. The suites use temporary homes and mock crontab and provider executables. Run the Node versions sequentially on a shared machine to avoid contention between subprocess-heavy tests.
 - [x] The installed npm tarball passed the Node 22 smoke test covering argument forwarding, JSON inspection, draft creation and installation, mock schedules, removal, restore, checks and shell completion syntax. The dependency audit reported no known vulnerabilities.
 
 Run these commands from the repository root with the pnpm version pinned in `package.json`.

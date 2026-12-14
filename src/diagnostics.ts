@@ -85,7 +85,14 @@ export async function doctor(fix: boolean, dry: boolean) {
     fixed: string[] = [];
   async function permissions(file: string, directory: boolean) {
     const info = await lookup(file);
-    if (!info || (!directory && info.isSymbolicLink())) return;
+    if (!info) return;
+    if (info.isSymbolicLink()) {
+      if (!directory) return;
+      throw new QixError(
+        "UNSAFE_DIRECTORY",
+        `Internal library directories cannot be symlinks: ${file}`,
+      );
+    }
     if (
       info.uid !== process.getuid?.() ||
       (directory ? !info.isDirectory() : !info.isFile())
