@@ -11,6 +11,18 @@ import { registerMakeCommand } from "./commands/make.js";
 import { registerRunCommand } from "./commands/run.js";
 
 export function createCli(args: string[]) {
+  // Accept "cron remove -- -name --all" for legacy names as well as
+  // Commander's usual "cron remove --all -- -name". Keep all other -- literal.
+  if (
+    args.length === 5 &&
+    args[0] === "cron" &&
+    args[1] === "remove" &&
+    args[2] === "--" &&
+    args[3].startsWith("-") &&
+    args[4] === "--all"
+  ) {
+    args = ["cron", "remove", "--all", "--", args[3]];
+  }
   const program = new Command();
   // Parse errors may occur before Commander reaches the requested output flag.
   // Once parsed, rely on the option values so literal arguments stay literal.

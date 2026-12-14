@@ -21,6 +21,10 @@ const initialExitCode = process.exitCode;
 beforeEach(async () => {
   home = await mkdtemp(path.join(os.tmpdir(), "qix-author-"));
   vi.stubEnv("HOME", home);
+  vi.stubEnv("PATH", home + path.delimiter + process.env.PATH);
+  await writeFile(path.join(home, "crontab"), "#!/bin/sh\nexit 0\n", {
+    mode: 0o700,
+  });
   vi.stubEnv("QIX_MAKE_CLAUDE_BIN", path.join(home, "mock-claude"));
   vi.stubEnv("QIX_MAKE_CODEX_BIN", path.join(home, "mock-codex"));
   vi.spyOn(console, "log").mockImplementation(() => {});
@@ -46,7 +50,7 @@ it("keeps prompt and dry-run authoring read-only", async () => {
   expect(result.path).toBe(path.join(home, ".qix/drafts/demo/demo.sh"));
   expect(result.prompt).toContain("qix check demo --draft");
   await cli("make", "demo", "--dry-run", "--json");
-  expect(await readdir(home)).toEqual([]);
+  expect(await readdir(home)).toEqual(["crontab"]);
 });
 
 it("keeps malformed configuration private and honors explicit provider overrides", async () => {
@@ -124,7 +128,9 @@ it("ignores symlink revisions and leaves the current script intact on restore pr
   await writeFile(current, "echo current");
   const revision = "1770000000000-a12b34";
   const fake = "1770000000001-a12b34";
-  await writeFile(path.join(history, revision), "echo previous", { mode: 0o600 });
+  await writeFile(path.join(history, revision), "echo previous", {
+    mode: 0o600,
+  });
   await symlink(current, path.join(history, fake));
   await expect(cli("restore", "demo", fake, "--yes")).rejects.toMatchObject({
     code: "REVISION_NOT_FOUND",

@@ -9,6 +9,7 @@ const hasQixContent = (data: Record<string, unknown>): boolean =>
  * conventional shell documentation comments.
  */
 export const parseScriptInfo = (content: string): Record<string, unknown> => {
+  content = content.replace(/^\uFEFF/, "");
   const qix = parseQixHeader(content);
   if (qix !== null && hasQixContent(qix)) {
     return qix;

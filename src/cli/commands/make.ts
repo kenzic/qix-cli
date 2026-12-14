@@ -72,7 +72,7 @@ export function registerMakeCommand(program: Command) {
           "Use --template or --prompt for JSON output.",
         );
       const cwd = draftDir(name);
-      await privateDir(cwd, !opts.dryRun && !opts.prompt);
+      await privateDir(cwd, opts.dryRun || opts.prompt ? "write" : "create");
       const existing = await lookup(file);
       if (
         existing &&

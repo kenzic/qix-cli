@@ -51,7 +51,7 @@ export async function readable(file: string) {
 
 export async function entry(name: string, draft = false) {
   const file = draft ? draftPath(name) : getScriptPath(name);
-  await privateDir(path.dirname(file));
+  await privateDir(path.dirname(file), draft ? "write" : "read");
   const info = await lookup(file);
   if (!info)
     throw new QixError(
@@ -120,7 +120,7 @@ export async function getScriptInfo(input: string) {
 }
 
 export async function scriptNames() {
-  if (!(await privateDir(getScriptsDir()))) return [];
+  if (!(await privateDir(getScriptsDir(), "read"))) return [];
   const entries = await readdir(getScriptsDir(), { withFileTypes: true });
   return entries
     .flatMap((item) => {
@@ -219,7 +219,7 @@ export async function snapshot(name: string) {
   const info = await lookup(file);
   if (!info?.isFile()) return;
   const dir = historyDir(name);
-  await privateDir(dir, true);
+  await privateDir(dir, "create");
   // Preserve chronological ordering even when two revisions share a millisecond.
   const prior = await revisions(name);
   const last = Number(prior[0]?.slice(0, 13) ?? 0);
@@ -253,7 +253,7 @@ export async function install(opts: InstallOptions) {
   const { source, linked, move, dryRun } = opts;
   const name = normalizeScriptNameInput(opts.name);
   const file = getScriptPath(name);
-  await privateDir(getScriptsDir(), !dryRun);
+  await privateDir(getScriptsDir(), dryRun ? "write" : "create");
   const existing = await lookup(file);
   if (existing && !opts.force)
     throw new QixError(
@@ -282,10 +282,23 @@ export async function install(opts: InstallOptions) {
         "Use qix rename to move a managed script.",
       );
     }
-    const dest = await stat(file).catch((e) => {
-      if (!hasCode(e, "ENOENT")) throw e;
-    });
-    if (dest && src.dev === dest.dev && src.ino === dest.ino)
+    // Copying the target over a link replaces the link itself. Moving that
+    // target or linking the destination to itself would still be destructive.
+    const dest =
+      existing?.isSymbolicLink() && (linked || move)
+        ? await stat(file).catch((e) => {
+            if (!hasCode(e, "ENOENT")) throw e;
+          })
+        : existing;
+    const sourceEntry = existing?.isSymbolicLink()
+      ? await lookup(source)
+      : undefined;
+    if (
+      (dest && src.dev === dest.dev && src.ino === dest.ino) ||
+      (existing &&
+        sourceEntry?.dev === existing.dev &&
+        sourceEntry.ino === existing.ino)
+    )
       throw new QixError(
         "NAME_CONFLICT",
         "Source and destination refer to the same file.",

@@ -69,7 +69,7 @@ qix run report
 
 `qix make report` opens Claude Code in `~/.qix/drafts/report/`. Choose `--provider codex` for Codex or set `{"provider":"codex"}` in `~/.qix/config.json`. The flag takes precedence. Install the selected provider separately. Set `QIX_MAKE_CLAUDE_BIN` or `QIX_MAKE_CODEX_BIN` to override its executable. A draft directory separates work from the current project. The provider retains its own permissions.
 
-`make --template` refuses existing drafts. Interactive providers can resume authoring an existing draft. `make --prompt` prints instructions for another agent without writing files. qix never automatically runs or installs a draft. `install` checks the staged contents and removes the draft file only after success. Use `--force` to replace an installed entry.
+`make --template` refuses existing drafts. Interactive providers can resume authoring an existing draft. `make --prompt` prints instructions for another agent without writing files. qix never automatically runs or installs a draft. `install` checks Bash syntax and header validity, then removes the draft file only after success. Missing runtime tools or environment variables produce warnings because the runtime environment may differ. Use `qix check` to enforce those requirements in the current environment. Use `--force` to replace an installed entry.
 
 ## Manage the library
 
@@ -90,11 +90,13 @@ qix run report
 
 Use `--dry-run` on mutations to preview changes. Use `--yes` to supply explicit confirmation when prompted. `--force` on add, link and install explicitly authorizes replacement, including for scheduled names. Scheduled jobs will run the replacement. Remove associated jobs before renaming or removing a script.
 
+To turn a link into a managed copy, use `qix add /path/to/original.sh --name NAME --force`. The original stays in place.
+
 New library directories and managed scripts use mode `0700`. History files use `0600`. External targets and edits made outside qix are excluded from snapshots. History can retain sensitive script contents. Avoid embedding secrets. Writers share `~/.qix/.write-lock`. After an interruption, verify no writer is active before removing a stale empty lock directory with `rmdir`.
 
 ## Metadata and checks
 
-Add an optional YAML block to the opening comments, within the first 64 KiB.
+Add an optional YAML block to the opening comments, within the first 64 KiB. A UTF-8 BOM, shebang, copyright notice or other comments may precede it. Parsing stops at the first shell command. Numeric and boolean descriptions are displayed as text.
 
 ```bash
 #!/usr/bin/env bash
@@ -128,6 +130,7 @@ Inspect source before trusting a script. Treat source, descriptions and metadata
 
 - Put `--json` before or after a management or discovery command. For example, `qix --json info backup` and `qix info backup --json` are equivalent. Success writes one JSON value to stdout. Lists return arrays. Dry runs wrap the result as `{"dryRun":true,"result":...}`. Help and version output use the keys `help` and `version`.
 - Invocation errors write `{"error":{"code":"SCRIPT_NOT_FOUND","message":"..."}}` to stderr and exit 1. Check and doctor reports stay on stdout and exit 1 when they find problems.
+- Successful mutations with warnings include a `warnings` array in the result. Human-readable warnings go to stderr.
 - JSON never prompts. Pipe nonempty script contents into `add -`. Empty input fails even with `--force`. Interactive editors and provider sessions require human mode. Pass flags for the script after its name, as in `qix run backup --json`. The global JSON flag is unavailable for `run` and `completion`.
 
 ## Scheduling
@@ -144,6 +147,8 @@ Jobs use your system's user crontab and its environment. Use absolute paths and 
 
 Adding an identical active job returns `unchanged`. A disabled copy stays commented out and qix adds a new active job. If a job keeps its marker but its schedule or command has changed, qix reports `CRON_CONFLICT`. Review the crontab before retrying. Remove scheduled aliases before renaming or removing their targets.
 
+An orphaned schedule can start running again when its script name is reused. Remove the job first or explicitly allow reactivation with `--force` on `add`, `link`, `install`, `restore` or `mv`. Even with `--force`, `mv` refuses to overwrite an entry or move a scheduled source. If cron denies read access, library changes proceed with a warning that qix could not check schedules. Cron edits still require a successful read.
+
 qix preserves unrelated entries and rechecks for concurrent changes before writing. External edits can still race the final write. Avoid modifying the same crontab concurrently.
 
 ## Completion
@@ -157,6 +162,8 @@ For Zsh, run `autoload -Uz compinit && compinit` if needed, then `source <(qix c
 ## Upgrading from 0.2.x
 
 - Reload generated completion. Script names accept one optional `.sh` suffix. Leading dashes, repeated suffixes and dot-only names are rejected. Run `qix doctor` to find incompatible files or permissions.
+- An owned `~/.qix` symlink may point to a directory you own. Internal library directories must be real directories. Older group-writable libraries remain readable and `run` warns that other group members can change scripts. Review `qix doctor --fix-permissions --dry-run`, then use `qix doctor --fix-permissions` to make the resolved root, scripts directory and managed files private before writing. World-writable directories are blocked.
+- Legacy cron labels remain available for inspection and removal. For example, use `qix cron list --name=-deploy` and `qix cron remove --all -- -deploy`. Those labels cannot be used to create new scripts or schedules.
 - `make` writes to the global draft workspace. Use `install` to promote drafts. Existing files can still be imported with `add`.
 - Replace cron `--args` strings with repeated `--arg` flags. New schedules require five fields. Legacy six-field jobs remain visible and removable. New fields reject control characters and `%`.
 - No automatic migration changes existing scripts, permissions or schedules.

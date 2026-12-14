@@ -4,6 +4,7 @@ import path from "node:path";
 import { normalizeScriptNameInput } from "./names.js";
 import { QixError } from "./errors.js";
 import { resolveScriptPathByName } from "./script-store.js";
+import { getScriptsDir, privateDir } from "./paths.js";
 
 const QIX_MARKER_PREFIX = "qix:";
 
@@ -12,6 +13,7 @@ export interface CronEntry {
   command: string;
   marker: string;
   scriptName: string;
+  legacyName?: boolean;
   comment?: string;
   hash: string;
   /** Human-readable line above the cron line (also removed on `cron remove`). */
@@ -166,8 +168,19 @@ function splitScheduleAndCommand(lineWithoutMarker: string): {
   return null;
 }
 
+// Legacy identifiers are only labels for existing jobs, never filesystem paths.
+function cronLabel(input: string) {
+  try {
+    return { scriptName: normalizeScriptNameInput(input) };
+  } catch (error) {
+    if (!/^[A-Za-z0-9._-]+$/.test(input)) throw error;
+    return { scriptName: input, legacyName: true };
+  }
+}
+
 function parseQixMarker(marker: string): {
   scriptName: string;
+  legacyName?: boolean;
   comment?: string;
   hash: string;
 } | null {
@@ -175,15 +188,11 @@ function parseQixMarker(marker: string): {
   const rest = marker.slice(QIX_MARKER_PREFIX.length);
   const parts = rest.split(":");
   if (parts.length < 2) return null;
-  let scriptName = parts[0]?.trim();
+  const scriptName = parts[0]?.trim();
   const hash = parts[parts.length - 1]?.trim();
   if (!scriptName || !/^[a-f0-9]{12}$/.test(hash)) return null;
 
-  try {
-    scriptName = normalizeScriptNameInput(scriptName);
-  } catch {
-    return null;
-  }
+  if (!/^[A-Za-z0-9._-]+$/.test(scriptName)) return null;
   const comment =
     parts.length > 2
       ? parts
@@ -192,7 +201,7 @@ function parseQixMarker(marker: string): {
           .trim()
       : "";
 
-  return { scriptName, hash, comment: comment || undefined };
+  return { ...cronLabel(scriptName), hash, comment: comment || undefined };
 }
 
 function parseQixCronLine(line: string): CronEntry | null {
@@ -216,9 +225,7 @@ function parseQixCronLine(line: string): CronEntry | null {
     schedule,
     command,
     marker,
-    scriptName: markerData.scriptName,
-    comment: markerData.comment,
-    hash: markerData.hash,
+    ...markerData,
     raw: line,
   };
 }
@@ -295,7 +302,10 @@ async function readCrontabLines(): Promise<string[]> {
     );
   if (noCrontab) return [];
 
-  throw new Error(result.stderr.trim() || "Failed to read crontab.");
+  throw new QixError(
+    "CRON_READ_FAILED",
+    result.stderr.trim() || "Failed to read crontab.",
+  );
 }
 
 async function writeCrontabLines(
@@ -328,9 +338,7 @@ export async function listCronEntries(
   options: ListCronOptions = {},
 ): Promise<CronEntry[]> {
   const filterName =
-    options.name === undefined
-      ? undefined
-      : normalizeScriptNameInput(options.name);
+    options.name === undefined ? undefined : cronLabel(options.name).scriptName;
   const lines = await readCrontabLines();
   const entries: CronEntry[] = [];
 
@@ -349,6 +357,7 @@ export async function addCronEntry(
   options: AddCronOptions,
 ): Promise<CronEntry & { status: "preview" | "added" | "unchanged" }> {
   const schedule = assertCronSchedule(options.schedule);
+  await privateDir(getScriptsDir());
   const scriptPath = await resolveScriptPathByName(options.name);
   const scriptName = path.basename(scriptPath, ".sh");
   const envPrefix = parseEnvAssignments(options.env);
@@ -455,7 +464,7 @@ export async function removeCronEntries(
     throw new QixError("INVALID_ARGUMENT", "Use --all alone.");
   if (filters.some((value) => !value.trim()))
     throw new QixError("INVALID_ARGUMENT", "Removal filters cannot be blank.");
-  const targetName = normalizeScriptNameInput(options.name);
+  const targetName = cronLabel(options.name).scriptName;
   const lines = await readCrontabLines();
   const removed: CronEntry[] = [];
   const toRemove = new Set<number>();

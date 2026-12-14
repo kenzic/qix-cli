@@ -20,13 +20,21 @@ export function mutation(cmd: Command) {
     .option("-y, --yes", "accept confirmation");
 }
 
-export function output(opts: Options, result: unknown, message: string) {
+export function output(
+  opts: Options,
+  result: unknown,
+  message: string,
+  warnings: string[] = [],
+) {
   if (opts.json) {
+    if (warnings.length) result = { ...(result as object), warnings };
     console.log(
       JSON.stringify(opts.dryRun ? { dryRun: true, result } : result),
     );
-  } else if (message)
-    console.log(clean((opts.dryRun ? "Preview: " : "") + message));
+  } else {
+    for (const warning of warnings) console.error("Warning: " + clean(warning));
+    if (message) console.log(clean((opts.dryRun ? "Preview: " : "") + message));
+  }
 }
 
 export async function confirm(opts: Options, question: string) {

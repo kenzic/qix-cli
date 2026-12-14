@@ -8,6 +8,7 @@ import { messageOf, QixError } from "./errors.js";
 import {
   getQixDir,
   getScriptsDir,
+  libraryRoot,
   lookup,
   privateDir,
   withLock,
@@ -57,13 +58,17 @@ export async function validate(file: string) {
   for (const key of meta?.env ?? [])
     if (!Object.hasOwn(process.env, key) || !process.env[key])
       missing.push("$" + key);
-  if (missing.length)
-    throw new QixError("MISSING_DEPENDENCY", "Missing: " + missing.join(", "));
+  return missing;
 }
 
 export async function check(name: string, draft: boolean) {
   try {
-    await validate(await resolveScriptPathByName(name, draft));
+    const missing = await validate(await resolveScriptPathByName(name, draft));
+    if (missing.length)
+      throw new QixError(
+        "MISSING_DEPENDENCY",
+        "Missing: " + missing.join(", "),
+      );
     return { name, ok: true };
   } catch (e) {
     return {
@@ -118,6 +123,7 @@ export async function doctor(fix: boolean, dry: boolean) {
   }
   if (!(await executable("bash"))) issues.push("Bash unavailable on PATH.");
   const names = new Set<string>();
+  let inventoryComplete = false;
   async function inspectScripts() {
     await permissions(getScriptsDir(), true);
     for (const name of await scriptNames()) {
@@ -139,7 +145,7 @@ export async function doctor(fix: boolean, dry: boolean) {
   }
   try {
     // The library root must be safe before creating the writer lock inside it.
-    await permissions(getQixDir(), true);
+    await permissions(await libraryRoot(), true);
     if (await privateDir(getQixDir())) {
       if (fix && !dry) await withLock(false, inspectScripts);
       else {
@@ -148,12 +154,15 @@ export async function doctor(fix: boolean, dry: boolean) {
         await inspectScripts();
       }
     }
+    inventoryComplete = true;
   } catch (e) {
     issues.push(messageOf(e));
   }
   try {
     for (const job of await listCronEntries()) {
-      if (!names.has(job.scriptName))
+      if (job.legacyName)
+        issues.push("Legacy script name in schedule: " + job.scriptName);
+      else if (inventoryComplete && !names.has(job.scriptName))
         issues.push("Orphaned schedule: " + job.scriptName);
       if (job.schedule.split(/\s+/).length !== 5)
         issues.push("Legacy schedule: " + job.scriptName);

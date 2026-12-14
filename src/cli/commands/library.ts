@@ -2,7 +2,6 @@ import type { Command } from "commander";
 import {
   lstat,
   readFile,
-  readlink,
   realpath,
   rename,
   unlink,
@@ -22,44 +21,21 @@ import {
   scriptNames,
   snapshot,
 } from "../../script-store.js";
-import { getScriptPath, getScriptsDir, lookup, withLock } from "../../paths.js";
+import {
+  getScriptPath,
+  getScriptsDir,
+  lookup,
+  privateDir,
+  withLock,
+} from "../../paths.js";
 import { check, doctor, validate } from "../../diagnostics.js";
-import { hasCode, QixError } from "../../errors.js";
+import { QixError } from "../../errors.js";
 import { launch } from "../../process.js";
-import { listCronEntries } from "../../cron-store.js";
+import { guardSchedules } from "../schedules.js";
 import { confirm, mutation, output, structured, Options } from "../output.js";
 
-async function guardSchedule(name: string) {
-  const jobs = await listCronEntries().catch((error) => {
-    if (!hasCode(error, "ENOENT")) throw error;
-    return [];
-  });
-  const target = await lstat(getScriptPath(name));
-  for (const scheduled of new Set(jobs.map((job) => job.scriptName))) {
-    // Compare the entries along the chain, not just the final external target.
-    let file = getScriptPath(scheduled);
-    const visited = new Set<string>();
-    while (!visited.has(file) && visited.size <= 40) {
-      visited.add(file);
-      const current = await lookup(file).catch((error) => {
-        if (
-          !["ENOTDIR", "ELOOP", "EACCES"].some((code) => hasCode(error, code))
-        )
-          throw error;
-      });
-      if (!current) break;
-      if (target.dev === current.dev && target.ino === current.ino)
-        throw new QixError(
-          "SCHEDULED",
-          `Remove schedules first with qix cron remove ${scheduled} --all.`,
-        );
-      if (!current.isSymbolicLink()) break;
-      file = path.resolve(path.dirname(file), await readlink(file));
-    }
-  }
-}
-
 async function edit(name: string, opts: Options) {
+  await privateDir(getScriptsDir());
   const file = await resolveScriptPathByName(name);
   const { linked } = await entry(name);
   const editor =
@@ -152,11 +128,12 @@ export function registerLibrary(program: Command) {
       .description("Remove a script or unlink a reference"),
   ).action(async (input, opts) => {
     const name = normalize(input);
+    const warnings: string[] = [];
     const initial = await entry(name);
     const before = await lstat(initial.file);
     await confirm(opts, `Remove "${name}"?`);
     await withLock(opts.dryRun, async () => {
-      await guardSchedule(name);
+      await guardSchedules({ source: name }, warnings);
       const { file, linked } = await entry(name);
       async function assertUnchanged() {
         const current = await lookup(file);
@@ -181,6 +158,7 @@ export function registerLibrary(program: Command) {
         opts,
         { name, linked },
         `${linked ? "Unlinked" : "Removed"} "${name}"`,
+        warnings,
       );
     });
   });
@@ -189,6 +167,10 @@ export function registerLibrary(program: Command) {
     program
       .command("rename <old> <new>")
       .alias("mv")
+      .option(
+        "-f, --force",
+        "allow reactivating schedules for a vacant destination",
+      )
       .description("Rename an unscheduled script"),
   ).action(async (from, to, opts) => {
     const name = normalize(from),
@@ -196,11 +178,15 @@ export function registerLibrary(program: Command) {
     await withLock(opts.dryRun, async () => {
       const { file } = await entry(name);
       const destination = getScriptPath(next);
-      await guardSchedule(name);
+      const warnings: string[] = [];
+      await guardSchedules(
+        { source: name, destination: next, force: opts.force },
+        warnings,
+      );
       if (await lookup(destination))
         throw new QixError("NAME_CONFLICT", `Script "${next}" already exists.`);
       if (!opts.dryRun) await rename(file, destination);
-      output(opts, { name, next }, `Renamed "${name}" to "${next}"`);
+      output(opts, { name, next }, `Renamed "${name}" to "${next}"`, warnings);
     });
   });
   structured(
@@ -273,19 +259,21 @@ export function registerLibrary(program: Command) {
   mutation(
     program
       .command("restore <name> <revision>")
+      .option(
+        "-f, --force",
+        "allow reactivating schedules for a removed script",
+      )
       .description("Recover a saved revision"),
   ).action(async (input, id, opts) => {
     const name = normalize(input);
     await confirm(opts, `Restore "${name}" from history?`);
-    const result = await withLock(opts.dryRun, async () =>
-      install({
-        ...opts,
-        name,
-        source: await revisionPath(name, id),
-        force: true,
-      }),
-    );
-    output(opts, result, `Restored "${name}"`);
+    const warnings: string[] = [];
+    const result = await withLock(opts.dryRun, async () => {
+      const source = await revisionPath(name, id);
+      await guardSchedules({ destination: name, force: opts.force }, warnings);
+      return install({ ...opts, name, source, force: true });
+    });
+    output(opts, result, `Restored "${name}"`, warnings);
   });
   mutation(
     program
@@ -295,15 +283,27 @@ export function registerLibrary(program: Command) {
     .option("-f, --force", "replace an installed script")
     .action(async (input, opts) => {
       const name = normalize(input);
-      const result = await withLock(opts.dryRun, async () =>
-        install({
+      const warnings: string[] = [];
+      const result = await withLock(opts.dryRun, async () => {
+        const source = await resolveScriptPathByName(name, true);
+        await guardSchedules(
+          { destination: name, force: opts.force },
+          warnings,
+        );
+        return install({
           ...opts,
           name,
-          source: await resolveScriptPathByName(name, true),
+          source,
           move: true,
-          validate,
-        }),
-      );
-      output(opts, result, `Installed "${name}"`);
+          validate: async (file) => {
+            const missing = await validate(file);
+            if (missing.length)
+              warnings.push(
+                "Missing runtime dependencies: " + missing.join(", "),
+              );
+          },
+        });
+      });
+      output(opts, result, `Installed "${name}"`, warnings);
     });
 }

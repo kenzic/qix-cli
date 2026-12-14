@@ -45,9 +45,22 @@ Use the [README](README.md) for CLI examples, metadata format, JSON behavior and
 
 **Acceptance.** Authoring leaves the caller's project untouched. Failed validation preserves both the draft and the installed version. Restoring after removal recovers the recorded contents.
 
+## PR #2 review
+
+The numbered items below correspond to the review of `e85e654`. Regression coverage lives in `test/review.test.ts` and uses temporary homes, a separate foreground process group and mock executables.
+
+- [x] **1** Let the foreground child handle terminal interrupts once. Forward parent-only termination and hangup signals.
+- [x] **2, 6, 10** Find YAML after leading comments and a UTF-8 BOM, preserve scalar descriptions and stop scanning at the first command.
+- [x] **3** Enforce syntax and metadata validity on install. Warn about unavailable runtime requirements and keep `check` strict.
+- [x] **4, 7** Validate owned symlink targets for the library root. Allow reads from legacy group-writable libraries, require repair before writing and skip orphan diagnoses after incomplete inspection.
+- [x] **5** Allow library changes with warnings when cron access is denied. Keep cron writes blocked after failed reads.
+- [x] **8** List, diagnose and remove legacy cron labels without using them as script paths.
+- [x] **9** Allow a managed copy to replace its own link while preserving the external source and rejecting destructive aliases.
+- [x] **11** Require explicit authorization before reviving an orphan schedule on add, link, install, rename or restore.
+
 ## Open verification and release checklist
 
-- [x] All 79 tests passed locally on macOS under Node 22.20.0, 24.23.0 and 26.15.0. The suites use temporary homes and mock crontab and provider executables. Run the Node versions sequentially on a shared machine to avoid contention between subprocess-heavy tests.
+- [x] All 91 tests passed locally on macOS under Node 22.20.0, 24.23.0 and 26.15.0 after the PR review fixes. The suites use temporary homes and mock crontab and provider executables. Run the Node versions sequentially on a shared machine to avoid contention between subprocess-heavy tests.
 - [x] The installed npm tarball passed the Node 22 smoke test covering argument forwarding, JSON inspection, draft creation and installation, mock schedules, removal, restore, checks and shell completion syntax. The dependency audit reported no known vulnerabilities.
 
 Run these commands from the repository root with the pnpm version pinned in `package.json`.

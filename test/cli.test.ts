@@ -28,6 +28,9 @@ async function setupSandbox(): Promise<{ home: string; cwd: string }> {
 
   await mkdir(home, { recursive: true });
   await mkdir(cwd, { recursive: true });
+  await writeFile(path.join(home, "crontab"), "#!/bin/sh\nexit 0\n", {
+    mode: 0o700,
+  });
 
   return { home, cwd };
 }
@@ -54,7 +57,7 @@ function runCli(
     env?: Record<string, string>;
   }
 ): { status: number | null; stdout: string; stderr: string } {
-  const basePath = process.env.PATH || "";
+  const basePath = home + path.delimiter + (process.env.PATH || "");
   const composedPath = pathPrefix ? `${pathPrefix}:${basePath}` : basePath;
   const result = spawnSync(process.execPath, [cliPath, ...args], {
     cwd,

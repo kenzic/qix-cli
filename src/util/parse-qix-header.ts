@@ -4,13 +4,17 @@ import { QixError } from "../errors.js";
 export function parseQixHeader(
   content: string,
 ): Record<string, unknown> | null {
-  const lines = content
-    .replace(/^#![^\n]*\n/, "")
-    .trimStart()
-    .split(/\r?\n/);
-  if (lines[0].trim() !== "# ---") return null;
+  // Only scan opening comments. Never interpret a heredoc or script body as metadata.
+  const lines = content.split(/\r?\n/);
+  let start = 0;
+  for (; start < lines.length; start++) {
+    const line = lines[start].trim();
+    if (line === "# ---") break;
+    if (line && !line.startsWith("#")) return null;
+  }
+  if (start === lines.length) return null;
   const body: string[] = [];
-  for (const line of lines.slice(1)) {
+  for (const line of lines.slice(start + 1)) {
     if (line.trim() === "# ---") {
       try {
         const doc = parseDocument(body.join("\n"), {
@@ -23,11 +27,9 @@ export function parseQixHeader(
         if (!data || typeof data !== "object" || Array.isArray(data))
           throw new Error();
         const meta = data.metadata;
-        if (
-          data.description !== undefined &&
-          typeof data.description !== "string"
-        )
-          throw new Error();
+        if (data.description == null) delete data.description;
+        else if (typeof data.description === "object") throw new Error();
+        else data.description = String(data.description);
         if (
           meta !== undefined &&
           (!meta || typeof meta !== "object" || Array.isArray(meta))

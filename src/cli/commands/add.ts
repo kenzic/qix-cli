@@ -1,6 +1,7 @@
 import type { Command } from "commander";
 import path from "node:path";
 import { buffer } from "node:stream/consumers";
+import { guardSchedules } from "../schedules.js";
 import { install } from "../../script-store.js";
 import { resolveScriptName } from "../../names.js";
 import { QixError } from "../../errors.js";
@@ -39,13 +40,19 @@ export function registerAddCommand(program: Command) {
         const source = stdin ? undefined : path.resolve(input);
         const content =
           stdin && !opts.dryRun ? await buffer(process.stdin) : undefined;
-        const result = await withLock(!!opts.dryRun, () =>
-          install({ ...opts, source, content, linked, name }),
-        );
+        const warnings: string[] = [];
+        const result = await withLock(!!opts.dryRun, async () => {
+          await guardSchedules(
+            { destination: name, force: opts.force },
+            warnings,
+          );
+          return install({ ...opts, source, content, linked, name });
+        });
         output(
           opts,
           { ...result, source: source ?? "-", move: !!opts.move },
           `${linked ? "Linked" : opts.move ? "Moved" : "Added"} "${name}"`,
+          warnings,
         );
       },
     );
