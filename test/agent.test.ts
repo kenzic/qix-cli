@@ -49,8 +49,38 @@ function failure(args: string[], code: string) {
   });
 }
 
+it("groups top-level commands consistently in text and JSON help", () => {
+  const help = invoke(["--help"]).stdout.trimEnd();
+  expect(invoke([]).stdout.trimEnd()).toBe(help);
+  expect(invoke(["help"]).stdout.trimEnd()).toBe(help);
+  expect(json(["--json", "--help"]).help).toBe(help);
+  const sections = help.split("\n\n").slice(3, -1).map((section) => {
+    const [title] = section.split("\n");
+    const names = Array.from(section.matchAll(/^  (\S+)/gm), (m) => m[1]);
+    return [title, ...names];
+  });
+  expect(sections).toEqual([
+    ["Find and inspect scripts:", "list|ls", "search", "info", "show", "path"],
+    ["Run and schedule scripts:", "run", "cron"],
+    [
+      "Create and manage scripts:",
+      "make",
+      "install",
+      "add",
+      "link",
+      "edit",
+      "rename|mv",
+      "remove|rm",
+    ],
+    ["Version history:", "history", "diff", "restore"],
+    ["Checks and diagnostics:", "check", "doctor"],
+    ["Tools and help:", "skill", "completion", "help"],
+  ]);
+  expect(help).toContain("Examples:\n  qix make");
+  expect(invoke(["help", "cron"]).stdout).toContain("Commands:\n  add");
+});
+
 it("accepts JSON at either command level and keeps help machine-readable", () => {
-  expect(json(["--json", "--help"]).help).toContain("qix");
   expect(json(["info", "--help", "--json"]).help).toContain("info");
   expect(json(["--version", "--json"]).version).toMatch(/^\d+\./);
   expect(json(["cron", "--json", "list"])).toEqual([]);

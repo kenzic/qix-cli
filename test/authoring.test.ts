@@ -11,11 +11,13 @@ import {
 } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
+import { PassThrough } from "node:stream";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { registerMakeCommand } from "../src/cli/commands/make.js";
 import { registerLibrary } from "../src/cli/commands/library.js";
 
 let home: string;
+let input: PassThrough;
 const initialExitCode = process.exitCode;
 
 beforeEach(async () => {
@@ -27,6 +29,10 @@ beforeEach(async () => {
   });
   vi.stubEnv("QIX_MAKE_CLAUDE_BIN", path.join(home, "mock-claude"));
   vi.stubEnv("QIX_MAKE_CODEX_BIN", path.join(home, "mock-codex"));
+  input = new PassThrough();
+  vi.spyOn(process, "stdin", "get").mockReturnValue(
+    input as unknown as typeof process.stdin,
+  );
   vi.spyOn(console, "log").mockImplementation(() => {});
 });
 
@@ -45,12 +51,64 @@ async function cli(...args: string[]) {
 }
 
 it("keeps prompt and dry-run authoring read-only", async () => {
+  Object.assign(input, { isTTY: true });
   await cli("make", "demo.sh", "--prompt", "--json");
   const result = JSON.parse(vi.mocked(console.log).mock.calls[0][0]);
   expect(result.path).toBe(path.join(home, ".qix/drafts/demo/demo.sh"));
   expect(result.prompt).toContain("qix check demo --draft");
+  expect(result.prompt).toContain("wait for their answer");
   await cli("make", "demo", "--dry-run", "--json");
   expect(await readdir(home)).toEqual(["crontab"]);
+});
+
+it.each([
+  ["claude-code", "mock-claude", "What should demo.sh do?"],
+  ["codex", "mock-codex", "What would you like to change in demo.sh?"],
+])("asks before starting %s", async (provider, bin, question) => {
+  Object.assign(input, { isTTY: true });
+  const output = vi.spyOn(process.stderr, "write").mockReturnValue(true);
+  if (provider === "codex") await cli("make", "demo", "--template");
+  expect(output).not.toHaveBeenCalled();
+  await writeFile(
+    path.join(home, bin),
+    '#!/bin/sh\nprintf "%s\\n" "$@" > "$HOME/args"\n',
+    { mode: 0o700 },
+  );
+  const making = cli("make", "demo", "--provider", provider);
+  const questions = () =>
+    output.mock.calls.filter(([s]) => String(s).includes(question));
+  await vi.waitFor(() => expect(questions()).toHaveLength(1));
+  input.write("   \n");
+  await vi.waitFor(() => expect(questions()).toHaveLength(2));
+  expect(await readdir(home)).not.toContain("args");
+  const request = 'Print "hello" and the literal $HOME';
+  input.write(request + "\n");
+  await making;
+  expect(await readFile(path.join(home, "args"), "utf8")).toContain(request);
+});
+
+it("cancels on end of input without starting the provider", async () => {
+  Object.assign(input, { isTTY: true });
+  vi.spyOn(process.stderr, "write").mockReturnValue(true);
+  input.end();
+  await expect(cli("make", "demo")).rejects.toMatchObject({
+    code: "CANCELLED",
+  });
+  expect(await readdir(home)).not.toContain(".qix");
+});
+
+it("preserves a draft created while waiting for an answer", async () => {
+  Object.assign(input, { isTTY: true });
+  const output = vi.spyOn(process.stderr, "write").mockReturnValue(true);
+  const making = cli("make", "demo");
+  await vi.waitFor(() => expect(output).toHaveBeenCalled());
+  const dir = path.join(home, ".qix/drafts/demo");
+  await mkdir(dir, { recursive: true, mode: 0o700 });
+  const file = path.join(dir, "demo.sh");
+  await writeFile(file, "echo original");
+  input.write("Print hello\n");
+  await expect(making).rejects.toMatchObject({ code: "NAME_CONFLICT" });
+  expect(await readFile(file, "utf8")).toBe("echo original");
 });
 
 it("keeps malformed configuration private and honors explicit provider overrides", async () => {

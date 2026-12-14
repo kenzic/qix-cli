@@ -9,7 +9,8 @@
     "url": "https://github.com/kenzic/qix-cli.git"
   },
   "files": [
-    "dist"
+    "dist",
+    "skills/qix/SKILL.md"
   ],
   "type": "module",
   "bin": {

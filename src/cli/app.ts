@@ -1,6 +1,7 @@
 import { Command } from "commander";
 import { QixError } from "../errors.js";
 import { HELP_EXAMPLES, VERSION } from "./constants.js";
+import { formatRootHelp } from "./help.js";
 import { registerAddCommand } from "./commands/add.js";
 import { registerCompletionCommand } from "./commands/completion.js";
 import { registerCronCommands } from "./commands/cron/index.js";
@@ -9,6 +10,7 @@ import { registerLibrary } from "./commands/library.js";
 import { registerListCommand } from "./commands/list.js";
 import { registerMakeCommand } from "./commands/make.js";
 import { registerRunCommand } from "./commands/run.js";
+import { registerSkillCommand } from "./commands/skill.js";
 
 export function createCli(args: string[]) {
   const program = new Command();
@@ -52,8 +54,11 @@ export function createCli(args: string[]) {
   registerInfoCommand(program);
   registerRunCommand(program);
   registerMakeCommand(program);
+  registerSkillCommand(program);
   registerCompletionCommand(program);
   registerCronCommands(program);
+  // Subcommands inherit help configuration at registration time.
+  program.configureHelp({ formatHelp: formatRootHelp });
 
   return {
     get json() {

@@ -7,6 +7,7 @@ import { runScriptWithBash } from "../../process.js";
 export const registerRunCommand = (program: Command): void => {
   program
     .command("run")
+    .summary("Run a script and pass all arguments")
     .description("Run a script (any args will be passed to the script)")
     .passThroughOptions()
     .argument("<name>", "script name")

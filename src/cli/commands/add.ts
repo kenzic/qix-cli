@@ -19,7 +19,10 @@ export function registerAddCommand(program: Command) {
       .argument("<script>")
       .option("--name <name>", "script name")
       .option("-f, --force", "replace an existing script");
-    if (!linked) cmd.option("--move", "delete the source after installing");
+    if (!linked)
+      cmd
+        .summary("Copy a script or read from stdin with -")
+        .option("--move", "delete the source after installing");
     cmd.action(
       async (
         input: string,

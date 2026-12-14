@@ -192,6 +192,7 @@ export function registerLibrary(program: Command) {
   structured(
     program
       .command("check [name]")
+      .summary("Check syntax, headers and dependencies")
       .description("Check Bash syntax, headers and dependencies"),
   )
     .option("--draft", "check a named draft")
@@ -246,6 +247,7 @@ export function registerLibrary(program: Command) {
   structured(
     program
       .command("diff <name> [revision]")
+      .summary("Compare a revision to the current script")
       .description("Compare a revision with the installed script"),
   ).action(async (input, id, opts) => {
     const name = normalize(input);

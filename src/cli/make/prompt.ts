@@ -9,6 +9,7 @@ export const buildMakeContextPrompt = (scriptName: string): string => {
   return `You are helping the user author a bash script that will be managed by qix (a CLI that stores scripts in ~/.qix/scripts).
 
 Target script name (qix): ${scriptName}
+If the user has not described the desired behavior or change, ask what they want and wait for their answer before creating or editing the draft. Never infer the task from the script name alone.
 Write only the draft at ${fileHint}. If the draft directory is missing, create it with private permissions. Never install, schedule or run the draft.
 
 ## Shell best practices

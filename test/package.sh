@@ -11,6 +11,9 @@ expected=$(node -p 'require("./package.json").version')
 export HOME="$work"
 cd "$work"
 [[ "$("$cli" --version)" == "$expected" ]]
+"$cli" skill > printed.md
+"$cli" skill install agents
+cmp printed.md "$work/.agents/skills/qix/SKILL.md"
 mkdir bin
 cat > bin/crontab <<'MOCK'
 #!/bin/sh

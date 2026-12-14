@@ -6,7 +6,7 @@ import { launchProvider } from "./launch.js";
 export const claudeCodeProvider: MakeProvider = {
   id: "claude-code",
   description: "Claude Code CLI (claude)",
-  async launch({ scriptName, prompt, cwd }) {
+  async launch({ scriptName, prompt, request, cwd }) {
     const temp = await mkdtemp(path.join(cwd, ".prompt-"));
     try {
       const file = path.join(temp, "prompt.txt");
@@ -16,7 +16,7 @@ export const claudeCodeProvider: MakeProvider = {
         file,
         "-n",
         `qix-make:${scriptName}`,
-        `Help me write a bash script for qix named "${scriptName}". Save only ./${scriptName}.sh in this draft workspace.`,
+        request,
       ];
       return await launchProvider("claude", "QIX_MAKE_CLAUDE_BIN", args, cwd);
     } finally {

@@ -71,8 +71,16 @@ The numbered items below correspond to the review of `e85e654`. Regression cover
 - [x] Skip blank and whitespace-only lines after the optional BOM and shebang. A first nonblank `# ---` starts an explicit header. Malformed headers fail `info`, `check` and `install` with `INVALID_METADATA`, and failed installation preserves the draft. A preceding title comment still allows decorative dividers.
 - [x] On macOS with Node 22.20.0, `pnpm test` passed all 109 tests, followed by a successful `pnpm run test:package`.
 
+### Agent skill
+
+- [x] Bundle `skills/qix/SKILL.md` with the CLI. Support printing, previewing and installing it for the current user in the shared, Codex or Claude Code skills directory. Preserve local changes unless explicitly replaced with `--force`.
+- [x] On macOS with Node 22.20.0, `pnpm test` passed all 114 tests. Then `pnpm run test:package` confirmed that the installed npm package prints and installs identical Markdown in a temporary home. The skill validator and Bash and Zsh completion checks also passed.
+
 ## Open verification and release checklist
 
+- [x] Verified grouped top-level help across `qix`, `qix help`, `qix --help` and JSON output, including command aliases and examples. All 119 tests passed, followed by `pnpm run test:package`.
+- [x] Interactive `make` asks for the script's purpose or the requested change before launching a provider. Verified the terminal handoff with mock providers, blank input, cancellation and a draft appearing during the prompt. All 118 tests passed on macOS with Node 22.20.0, followed by `pnpm run test:package`.
+- [x] At `b6da989` on macOS with Node 22.20.0, `pnpm test` passed all 109 tests and `pnpm run test:package` passed afterward. Exercised every CLI command and alias in a temporary home with simple Bash scripts and mock editor, provider and crontab executables. Verified argument and stream forwarding, exit status, draft validation, recovery after removal, permission repair and Bash and Zsh completions. Ran the generated job command in a shell and confirmed that removing the jobs restored the mock crontab byte for byte.
 - [x] The original 91 tests passed at `a6e8e5f` on macOS under Node 22.20.0, 24.23.0 and 26.15.0. The suites use temporary homes and mock crontab and provider executables. Run the Node versions sequentially on a shared machine to avoid contention between subprocess-heavy tests.
 - [x] The installed npm tarball passed the Node 22 smoke test covering argument forwarding, JSON inspection, draft creation and installation, mock schedules, removal, restore, checks and shell completion syntax. The dependency audit reported no known vulnerabilities.
 

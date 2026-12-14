@@ -10,6 +10,8 @@ _qix_completion() {
   local -a names
   local cmd="$words[2]" sub="$words[3]" opt="$words[4]"
   if (( CURRENT == 2 )); then compadd -- ${commands}
+  elif [[ $cmd == skill && CURRENT -eq 3 ]]; then compadd -- print install
+  elif [[ $cmd == skill && $sub == install && CURRENT -eq 4 ]]; then compadd -- agents codex claude-code
   elif [[ $words[2] == cron && CURRENT -eq 3 ]]; then compadd -- ${cron}
   elif [[ $words[2] == (add|link) && CURRENT -eq 3 ]]; then _files
   elif [[ $words[2] == completion ]]; then compadd -- bash zsh
@@ -30,6 +32,10 @@ compdef _qix_completion qix`;
   COMPREPLY=()
   if [[ $COMP_CWORD == 1 || ( $cmd == help && $COMP_CWORD == 2 ) ]]; then
     COMPREPLY=( $(compgen -W "${commands}" -- "$cur") )
+  elif [[ $cmd == skill && $COMP_CWORD == 2 ]]; then
+    COMPREPLY=( $(compgen -W 'print install' -- "$cur") )
+  elif [[ $cmd == skill && $sub == install && $COMP_CWORD == 3 ]]; then
+    COMPREPLY=( $(compgen -W 'agents codex claude-code' -- "$cur") )
   elif [[ $cmd == cron && $COMP_CWORD == 2 ]]; then
     COMPREPLY=( $(compgen -W "${cron}" -- "$cur") )
   elif [[ ( $cmd == add || $cmd == link ) && $COMP_CWORD == 2 ]]; then

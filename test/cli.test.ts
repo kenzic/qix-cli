@@ -774,6 +774,8 @@ echo x
     expect(argsContent).toContain("--append-system-prompt-file");
     expect(argsContent).toContain("-n");
     expect(argsContent).toContain("qix-make:my-script");
+    expect(argsContent).toContain('Ask me "What should my-script.sh do?"');
+    expect(argsContent).toContain("wait for my answer");
 
     const promptContent = await readFile(promptFile, "utf8");
     expect(promptContent).toMatch(/set -euo pipefail/);

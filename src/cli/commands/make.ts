@@ -1,6 +1,7 @@
 import type { Command } from "commander";
 import { readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
+import { createInterface } from "node:readline";
 import { normalizeScriptNameInput } from "../../names.js";
 import {
   draftDir,
@@ -13,6 +14,30 @@ import { QixError } from "../../errors.js";
 import { buildMakeContextPrompt } from "../make/prompt.js";
 import { getMakeProvider } from "../make/registry.js";
 import { mutation, output } from "../output.js";
+
+async function authoringRequest(name: string, existing: boolean) {
+  const question = existing
+    ? `What would you like to change in ${name}.sh?`
+    : `What should ${name}.sh do?`;
+  if (!process.stdin.isTTY)
+    return `Ask me "${question}" and wait for my answer before writing or editing the draft.`;
+
+  const rl = createInterface({
+    input: process.stdin,
+    output: process.stderr,
+    prompt: question + " ",
+  });
+  try {
+    rl.prompt();
+    for await (const line of rl) {
+      if (line.trim()) return `My request for ${name}.sh: ${line.trim()}`;
+      rl.prompt();
+    }
+    throw new QixError("CANCELLED", "Cancelled.");
+  } finally {
+    rl.close();
+  }
+}
 
 async function defaultProvider(): Promise<string> {
   const file = path.join(getQixDir(), "config.json");
@@ -72,16 +97,20 @@ export function registerMakeCommand(program: Command) {
           "Use --template or --prompt for JSON output.",
         );
       const cwd = draftDir(name);
-      await privateDir(cwd, opts.dryRun || opts.prompt ? "write" : "create");
-      const existing = await lookup(file);
-      if (
-        existing &&
-        (!existing.isFile() || existing.nlink !== 1 || opts.template)
-      )
-        throw new QixError(
-          "NAME_CONFLICT",
-          "Draft already exists or is not a standalone regular file.",
-        );
+      async function inspectDraft(create: boolean) {
+        if (!(await privateDir(cwd, create ? "create" : "write"))) return false;
+        const existing = await lookup(file);
+        if (
+          existing &&
+          (!existing.isFile() || existing.nlink !== 1 || opts.template)
+        )
+          throw new QixError(
+            "NAME_CONFLICT",
+            "Draft already exists or is not a standalone regular file.",
+          );
+        return !!existing;
+      }
+      const existing = await inspectDraft(!!opts.template && !opts.dryRun);
       if (opts.prompt)
         return output(opts, { name, path: file, prompt }, prompt);
       const result = { name, path: file, provider: provider?.id };
@@ -111,9 +140,14 @@ log() {
         );
         return output(opts, result, "Created " + file);
       }
+      const request = await authoringRequest(name, existing);
+      // The workspace may have changed while waiting for terminal input.
+      if ((await inspectDraft(true)) !== existing)
+        throw new QixError("NAME_CONFLICT", "Draft changed. Run make again.");
       process.exitCode = await provider.launch({
         scriptName: name,
         prompt,
+        request,
         cwd,
       });
     });

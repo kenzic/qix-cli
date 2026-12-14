@@ -8,5 +8,6 @@ Examples:
   qix add ./deploy.sh
   qix search deploy --json
   qix run deploy --env staging
+  qix skill install --dry-run
   source <(qix completion bash)
 `;

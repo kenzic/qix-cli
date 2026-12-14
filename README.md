@@ -67,7 +67,9 @@ qix install report
 qix run report
 ```
 
-`qix make report` opens Claude Code in `~/.qix/drafts/report/`. Choose `--provider codex` for Codex or set `{"provider":"codex"}` in `~/.qix/config.json`. The flag takes precedence. Install the selected provider separately. Set `QIX_MAKE_CLAUDE_BIN` or `QIX_MAKE_CODEX_BIN` to override its executable. A draft directory separates work from the current project. The provider retains its own permissions.
+In a terminal, `qix make report` asks **What should report.sh do?** If a draft already exists, qix asks what to change. Enter a one-line request to open Claude Code in `~/.qix/drafts/report/`, or press Ctrl+C to cancel. Leave secrets out of your answer because qix passes it to the provider as a command-line argument. Without a terminal on stdin, qix instructs the provider to ask first.
+
+Choose `--provider codex` for Codex or set `{"provider":"codex"}` in `~/.qix/config.json`. The flag takes precedence. Install the selected provider separately. Set `QIX_MAKE_CLAUDE_BIN` or `QIX_MAKE_CODEX_BIN` to override its executable. A draft directory separates work from the current project. The provider retains its own permissions.
 
 `make --template` refuses existing drafts. Interactive providers can resume authoring an existing draft. `make --prompt` prints instructions for another agent without writing files. qix never automatically runs or installs a draft. `install` checks Bash syntax and header validity, then removes the draft file only after success. Missing runtime tools or environment variables produce warnings because the runtime environment may differ. Use `qix check` to enforce those requirements in the current environment. Use `--force` to replace an installed entry.
 
@@ -115,6 +117,21 @@ Add an optional YAML block to the opening comments, within the first 64 KiB. A U
 `qix check [NAME]` validates Bash syntax, the header, executables on PATH and required environment variable names. Omitting NAME checks all installed scripts. The YAML parser rejects aliases and custom tags. Without a qix header, conventional opening comments such as `Usage:` are used. Metadata is author-supplied, and passing these checks gives no assurance of safe behavior.
 
 ## For agents
+
+The bundled [qix skill](skills/qix/SKILL.md) explains how to inspect, run, write and schedule global scripts. Print it for an agent to read, or install a copy for your user account.
+
+```bash
+qix skill                         # print SKILL.md to stdout
+qix skill print > SKILL.md        # save the same Markdown to a file
+qix skill install --dry-run       # preview the destination
+qix skill install                 # ~/.agents/skills/qix/SKILL.md
+qix skill install codex           # ~/.codex/skills/qix/SKILL.md
+qix skill install claude-code     # ~/.claude/skills/qix/SKILL.md
+```
+
+Choose one location your agent reads. The Codex and Claude Code targets honor absolute `CODEX_HOME` and `CLAUDE_CONFIG_DIR` paths, respectively. Repeating an install leaves identical files alone. After upgrading qix, review `qix skill` and use `--force` to replace a different copy, including any local edits. Both printing and installation support `--json`.
+
+### Using qix from an agent
 
 ```bash
 qix search backup --json
