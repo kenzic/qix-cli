@@ -78,6 +78,7 @@ The numbered items below correspond to the review of `e85e654`. Regression cover
 
 ## Open verification and release checklist
 
+- [x] Rendered the README as GitHub Flavored Markdown and checked its collapsed sections, tables, code blocks and local links. Ran the quick start and examples for drafts, history, scheduling, JSON, skills and completion in a temporary home with a mock crontab.
 - [x] Verified grouped top-level help across `qix`, `qix help`, `qix --help` and JSON output, including command aliases and examples. All 119 tests passed, followed by `pnpm run test:package`.
 - [x] Interactive `make` asks for the script's purpose or the requested change before launching a provider. Verified the terminal handoff with mock providers, blank input, cancellation and a draft appearing during the prompt. All 118 tests passed on macOS with Node 22.20.0, followed by `pnpm run test:package`.
 - [x] At `b6da989` on macOS with Node 22.20.0, `pnpm test` passed all 109 tests and `pnpm run test:package` passed afterward. Exercised every CLI command and alias in a temporary home with simple Bash scripts and mock editor, provider and crontab executables. Verified argument and stream forwarding, exit status, draft validation, recovery after removal, permission repair and Bash and Zsh completions. Ran the generated job command in a shell and confirmed that removing the jobs restored the mock crontab byte for byte.
